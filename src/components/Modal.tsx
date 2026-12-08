@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -18,20 +19,34 @@ export function Modal({
   children,
   maxWidthClass = 'max-w-lg',
 }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    if (panelRef.current) {
+      panelRef.current.scrollTop = 0;
+    }
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-screen items-end justify-center sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -42,7 +57,8 @@ export function Modal({
         aria-hidden="true"
       />
       <div
-        className={`animate-modal-enter relative z-10 w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] p-5 sm:p-6`}
+        ref={panelRef}
+        className={`animate-modal-enter relative z-10 w-full ${maxWidthClass} max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6`}
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
         <div className="hairline-b flex items-start justify-between gap-4 pb-4">
@@ -58,13 +74,14 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar ventana"
-            className="btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full"
+            className="btn-secondary flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         <div className="mt-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

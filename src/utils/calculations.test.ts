@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../data/seed';
 import { calculateFinanceSummary } from './calculations';
-import { rolloverCycleState } from './cycle';
+import { previewNextCycle, rolloverCycleState } from './cycle';
 
 describe('calculateFinanceSummary', () => {
   it('reproduces the exact arithmetic from the user seed note without manual sum errors', () => {
@@ -103,11 +103,20 @@ describe('calculateFinanceSummary', () => {
     expect(summary.thisWeekFreeBeforeCash).toBeCloseTo(1100, 2);
   });
 
-  it('advances installments on cycle rollover and archives completed ones (e.g., 3/3)', () => {
+  it('advances installments on cycle rollover and removes completed ones (e.g., 3/3)', () => {
     const state = createInitialState();
-    // Ponemos Mica en 3/3 para verificar que al cerrar ciclo se liquide
+    // Ponemos Mica en 3/3 para verificar que al cerrar ciclo desaparezca
     const mica = state.installments.find((m) => m.id === 'msi-mica');
     if (mica) mica.currentPayment = 3;
+
+    const preview = previewNextCycle(state, {
+      nextCycleLabel: 'Ciclo Enero – Febrero',
+      resetGuardadito: true,
+      resetSubDiscount: true,
+    });
+    expect(preview.completedInstallments.map((m) => m.name)).toContain('Mica');
+    expect(preview.monthlyMsiSavings).toBeCloseTo(86, 2);
+    expect(preview.nextSummary.installmentsTotal).toBeCloseTo(1444.42 - 86, 2);
 
     const { nextState, archive } = rolloverCycleState(state, {
       nextCycleLabel: 'Ciclo Enero – Febrero',
@@ -120,7 +129,7 @@ describe('calculateFinanceSummary', () => {
 
     expect(telefono?.currentPayment).toBe(9);
     expect(telefono?.active).toBe(true);
-    expect(micaAfter?.active).toBe(false);
+    expect(micaAfter).toBeUndefined();
     expect(archive.completedInstallments).toContain('Mica');
     expect(nextState.monthlyPurchases).toHaveLength(0);
     expect(nextState.weeks.every((w) => w.status === 'pending' && w.savedAmount === 0)).toBe(true);

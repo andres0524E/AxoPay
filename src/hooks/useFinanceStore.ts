@@ -47,11 +47,18 @@ function sanitizeLoadedState(raw: unknown): FinanceState {
       ? 'Abono de $500'
       : rawDiscLabel;
 
+  const upgradedSubscriptions = candidate.subscriptions.map((s) =>
+    s.id === 'sub-prime' && (!s.brand || s.brand === 'none')
+      ? { ...s, brand: 'prime' as const }
+      : s
+  );
+
   return {
     ...fallback,
     ...candidate,
     version: 2,
     theme: isLegacyV1 ? 'dark' : candidate.theme === 'light' ? 'light' : 'dark',
+    subscriptions: upgradedSubscriptions,
     subscriptionDiscount: candidate.subscriptionDiscount
       ? {
           ...candidate.subscriptionDiscount,
@@ -287,19 +294,22 @@ export function useFinanceStore() {
   const advanceInstallment = useCallback((id: string, delta: 1 | -1) => {
     setState((prev) => ({
       ...prev,
-      installments: prev.installments.map((m) => {
-        if (m.id !== id) return m;
+      installments: prev.installments.flatMap((m) => {
+        if (m.id !== id) return [m];
         if (delta === 1) {
           if (m.currentPayment >= m.totalPayments) {
-            return { ...m, active: false };
+            // Al liquidar el último pago, desaparece de compras activas
+            return [];
           }
-          return { ...m, currentPayment: m.currentPayment + 1, active: true };
+          return [{ ...m, currentPayment: m.currentPayment + 1, active: true }];
         }
-        return {
-          ...m,
-          currentPayment: Math.max(1, m.currentPayment - 1),
-          active: true,
-        };
+        return [
+          {
+            ...m,
+            currentPayment: Math.max(1, m.currentPayment - 1),
+            active: true,
+          },
+        ];
       }),
     }));
   }, []);

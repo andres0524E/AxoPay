@@ -320,14 +320,14 @@ export function WeeklyPulseHero({
         </div>
       </div>
 
-      {/* Cuenta Abierta en una sola cinta horizontal sin cajas anidadas */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xs font-medium uppercase tracking-[0.14em] text-[var(--ink-2)]">
-            Cuenta abierta del ciclo
+      {/* Cuentas centradas en una sola cinta horizontal sin cajas anidadas */}
+      <div className="mx-auto max-w-[760px] space-y-3.5 text-center">
+        <div className="flex flex-col items-center justify-center gap-2.5">
+          <h2 className="text-xs font-medium uppercase tracking-[0.18em] text-[var(--ink-2)]">
+            Cuentas
           </h2>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={onToggleDiscount}
@@ -360,7 +360,7 @@ export function WeeklyPulseHero({
           </div>
         </div>
 
-        <div className="hairline-y flex flex-wrap items-center gap-x-5 gap-y-3 py-3.5 font-mono-num text-xs sm:text-sm">
+        <div className="hairline-y flex flex-wrap items-center justify-center gap-x-5 gap-y-3 py-3.5 text-center font-mono-num text-xs sm:text-sm">
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[var(--ink-3)]">
               Suscripciones

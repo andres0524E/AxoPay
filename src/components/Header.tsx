@@ -20,6 +20,7 @@ interface HeaderProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenQuickCash: () => void;
+  onOpenCardExpense: () => void;
   onOpenSettings: () => void;
 }
 
@@ -39,8 +40,10 @@ export function Header({
   theme,
   onToggleTheme,
   onOpenQuickCash,
+  onOpenCardExpense,
   onOpenSettings,
 }: HeaderProps) {
+  const isDebtsTab = activeTab === 'deudas';
   return (
     <header
       className="hairline-b sticky top-0 z-30 backdrop-blur-xl"
@@ -99,19 +102,30 @@ export function Header({
           })}
         </nav>
 
-        {/* Acciones rápidas */}
+        {/* Acciones rápidas (contextuales según pestaña) */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenQuickCash}
-            className="btn-primary flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-xs font-medium sm:px-3.5"
-          >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Efectivo</span>
-            <kbd className="hidden rounded border border-current/25 px-1 py-0.5 font-mono-num text-[10px] opacity-65 lg:inline">
-              E
-            </kbd>
-          </button>
+          {isDebtsTab ? (
+            <button
+              type="button"
+              onClick={onOpenCardExpense}
+              className="btn-primary flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-xs font-medium sm:px-3.5"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Gasto tarjeta</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenQuickCash}
+              className="btn-primary flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-xs font-medium sm:px-3.5"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Efectivo</span>
+              <kbd className="hidden rounded border border-current/25 px-1 py-0.5 font-mono-num text-[10px] opacity-65 lg:inline">
+                E
+              </kbd>
+            </button>
+          )}
 
           <button
             type="button"

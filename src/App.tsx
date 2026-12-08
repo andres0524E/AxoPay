@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CalendarCheck2, CheckCircle2, Plus, X } from 'lucide-react';
 import { CASH_CATEGORIES } from './data/seed';
 import type { CashCategory } from './types/finance';
 import { formatMXN, getTodayISO } from './utils/dates';
@@ -12,6 +12,8 @@ import { DebtsView } from './components/DebtsView';
 import { CalendarView } from './components/CalendarView';
 import { CashTrackerView } from './components/CashTrackerView';
 import { SettingsModal } from './components/SettingsModal';
+import { CardExpenseModal, type CardExpenseMode } from './components/CardExpenseModal';
+import { PayCardsPreviewModal } from './components/PayCardsPreviewModal';
 import { Modal } from './components/Modal';
 
 export default function App() {
@@ -21,6 +23,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('pulso');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickCashOpen, setQuickCashOpen] = useState(false);
+  const [cardExpenseOpen, setCardExpenseOpen] = useState(false);
+  const [cardExpenseMode, setCardExpenseMode] = useState<CardExpenseMode>('single');
+  const [payCardsOpen, setPayCardsOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [quickCashAmount, setQuickCashAmount] = useState('');
@@ -37,7 +43,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Atajo de teclado "E" para abrir gasto rápido en efectivo
+  // Atajo de teclado "E" para abrir gasto rápido en efectivo (cuando no hay modal abierto)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -46,14 +52,25 @@ export default function App() {
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
         return;
       }
-      if (e.key.toLowerCase() === 'e' && !settingsOpen && !quickCashOpen) {
+      if (
+        e.key.toLowerCase() === 'e' &&
+        !settingsOpen &&
+        !quickCashOpen &&
+        !cardExpenseOpen &&
+        !payCardsOpen
+      ) {
         e.preventDefault();
         setQuickCashOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, quickCashOpen]);
+  }, [settingsOpen, quickCashOpen, cardExpenseOpen, payCardsOpen]);
+
+  const openCardExpense = useCallback((mode: CardExpenseMode = 'single') => {
+    setCardExpenseMode(mode);
+    setCardExpenseOpen(true);
+  }, []);
 
   const handleQuickCashSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +90,12 @@ export default function App() {
     setQuickCashOpen(false);
   };
 
+  const currentMonthKey = getTodayISO().slice(0, 7);
+  const showNewMonthReminder =
+    !bannerDismissed &&
+    Boolean(state.lastClosedMonthKey) &&
+    state.lastClosedMonthKey !== currentMonthKey;
+
   return (
     <div className="min-h-screen pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-16">
       <Header
@@ -84,10 +107,39 @@ export default function App() {
         theme={state.theme}
         onToggleTheme={store.toggleTheme}
         onOpenQuickCash={() => setQuickCashOpen(true)}
+        onOpenCardExpense={() => openCardExpense('single')}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="mx-auto mt-8 max-w-5xl px-4 sm:mt-10 sm:px-6">
+        {showNewMonthReminder && (
+          <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--signal-charge)]/40 bg-[var(--signal-charge-soft)] px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5 text-[var(--ink)]">
+              <CalendarCheck2 className="h-4 w-4 shrink-0 text-[var(--signal-charge)]" aria-hidden="true" />
+              <span>
+                Inició un nuevo mes calendario. ¿Ya pagaste tus tarjetas para avanzar tus compras a meses?
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPayCardsOpen(true)}
+                className="btn-primary min-h-[34px] rounded-full px-3.5 text-xs font-medium"
+              >
+                Ver vista previa
+              </button>
+              <button
+                type="button"
+                onClick={() => setBannerDismissed(true)}
+                aria-label="Cerrar aviso"
+                className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[var(--ink-2)] hover:text-[var(--ink)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div key={activeTab} className="animate-tab-enter">
           {activeTab === 'pulso' && (
             <div className="space-y-12">
@@ -118,6 +170,7 @@ export default function App() {
               <CardsOverview
                 summary={summary}
                 onOpenCalendar={() => setActiveTab('calendario')}
+                onOpenPayCards={() => setPayCardsOpen(true)}
               />
             </div>
           )}
@@ -130,17 +183,16 @@ export default function App() {
               onAddSub={store.addSubscription}
               onUpdateSub={store.updateSubscription}
               onDeleteSub={store.deleteSubscription}
-              onAddMsi={store.addInstallment}
               onUpdateMsi={store.updateInstallment}
               onAdvanceMsi={store.advanceInstallment}
               onDeleteMsi={store.deleteInstallment}
-              onAddPurchase={store.addMonthlyPurchase}
               onUpdatePurchase={store.updateMonthlyPurchase}
               onDeletePurchase={store.deleteMonthlyPurchase}
               onUpdateGuardadito={store.updateGuardadito}
               onAddAdjustment={store.addAdjustment}
               onDeleteAdjustment={store.deleteAdjustment}
-              onCloseCycle={store.closeCycleAndAdvance}
+              onOpenCardExpense={openCardExpense}
+              onOpenPayCards={() => setPayCardsOpen(true)}
               onNotify={notify}
             />
           )}
@@ -160,6 +212,23 @@ export default function App() {
       </main>
 
       <MobileNav activeTab={activeTab} onSelectTab={setActiveTab} />
+
+      <CardExpenseModal
+        open={cardExpenseOpen}
+        initialMode={cardExpenseMode}
+        onClose={() => setCardExpenseOpen(false)}
+        onAddPurchase={store.addMonthlyPurchase}
+        onAddMsi={store.addInstallment}
+        onNotify={notify}
+      />
+
+      <PayCardsPreviewModal
+        open={payCardsOpen}
+        onClose={() => setPayCardsOpen(false)}
+        state={state}
+        onConfirmCloseCycle={store.closeCycleAndAdvance}
+        onNotify={notify}
+      />
 
       <Modal
         open={quickCashOpen}

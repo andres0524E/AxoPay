@@ -104,7 +104,7 @@ export function createInitialState(): FinanceState {
         amount: 129,
         card: 'nu',
         chargeDays: [1],
-        brand: 'none',
+        brand: 'prime',
         active: true,
       },
     ],

@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import type { FinanceSummary } from '../types/finance';
 import { formatCountdownLabel, formatDayMonth, formatMXN } from '../utils/dates';
 import { PhysicalCard } from './PhysicalCard';
@@ -6,9 +6,14 @@ import { PhysicalCard } from './PhysicalCard';
 interface CardsOverviewProps {
   summary: FinanceSummary;
   onOpenCalendar: () => void;
+  onOpenPayCards: () => void;
 }
 
-export function CardsOverview({ summary, onOpenCalendar }: CardsOverviewProps) {
+export function CardsOverview({
+  summary,
+  onOpenCalendar,
+  onOpenPayCards,
+}: CardsOverviewProps) {
   const { bbva, nu } = summary.cards;
   const totalAssigned = bbva.total + nu.total + summary.sharedPurchasesTotal;
   const bbvaPct = totalAssigned > 0 ? (bbva.total / totalAssigned) * 100 : 0;
@@ -17,15 +22,18 @@ export function CardsOverview({ summary, onOpenCalendar }: CardsOverviewProps) {
     totalAssigned > 0 ? (summary.sharedPurchasesTotal / totalAssigned) * 100 : 0;
 
   return (
-    <section aria-label="Tarjetas y fechas de corte" className="space-y-8">
-      {/* Dos tarjetas con proporción real lado a lado */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-2">
+    <section aria-label="Tarjetas y fechas de corte" className="mx-auto max-w-[760px] space-y-10">
+      {/* Dos tarjetas físicas centradas */}
+      <div className="grid grid-cols-1 justify-items-center gap-10 md:grid-cols-2">
         {[bbva, nu].map((data) => (
-          <article key={data.card.id} className="min-w-0 space-y-5">
+          <article
+            key={data.card.id}
+            className="flex w-full max-w-[348px] min-w-0 flex-col items-center space-y-5"
+          >
             <PhysicalCard card={data.card} total={data.total} />
 
-            {/* Métricas de corte/pago con líneas tenues desvanecidas */}
-            <div className="divide-fade max-w-[348px]">
+            {/* Métricas de corte/pago centradas bajo cada tarjeta */}
+            <div className="divide-fade w-full">
               <div className="flex items-center justify-between py-2.5 text-sm">
                 <span className="text-[var(--ink-2)]">Próximo corte</span>
                 <span className="font-mono-num flex items-center gap-2.5">
@@ -83,9 +91,9 @@ export function CardsOverview({ summary, onOpenCalendar }: CardsOverviewProps) {
         ))}
       </div>
 
-      {/* Barra mínima proporcional directa sobre el lienzo */}
-      <div className="hairline-t flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-2.5">
+      {/* Distribución bruta y acciones centradas */}
+      <div className="hairline-t space-y-5 pt-6 text-center">
+        <div className="mx-auto max-w-[560px] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-medium text-[var(--ink-2)]">
               Distribución bruta ·{' '}
@@ -132,14 +140,25 @@ export function CardsOverview({ summary, onOpenCalendar }: CardsOverviewProps) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenCalendar}
-          className="btn-secondary flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-medium"
-        >
-          <span>Agenda de fechas</span>
-          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenPayCards}
+            className="btn-primary flex min-h-[44px] items-center justify-center gap-2 rounded-full px-5 text-xs font-medium"
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            <span>Ya pagué las tarjetas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCalendar}
+            className="btn-secondary flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-xs font-medium"
+          >
+            <span>Agenda de fechas</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </section>
   );

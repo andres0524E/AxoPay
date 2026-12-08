@@ -7,6 +7,7 @@ export type ServiceBrand =
   | 'applemusic'
   | 'icloud'
   | 'steam'
+  | 'prime'
   | 'none';
 
 export interface CardConfig {
@@ -108,6 +109,7 @@ export interface FinanceState {
   version: number;
   theme: 'light' | 'dark';
   cycleLabel: string;
+  lastClosedMonthKey?: string;
   weeklyIncome: number; // 1300 por defecto
   totalWeeks: number; // 5 por defecto
   currentWeekIndex: number; // 0..totalWeeks-1

@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import {
-  ArrowUpRight,
   Check,
   CheckCircle2,
   Pencil,
   Plus,
-  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -22,6 +20,7 @@ import type {
 } from '../types/finance';
 import { formatMXN, formatShortDate, getTodayISO } from '../utils/dates';
 import { CardBrandBadge } from './BrandLogos';
+import type { CardExpenseMode } from './CardExpenseModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { Modal } from './Modal';
 import {
@@ -37,23 +36,16 @@ interface DebtsViewProps {
   onAddSub: (sub: Omit<Subscription, 'id'>) => void;
   onUpdateSub: (id: string, patch: Partial<Subscription>) => void;
   onDeleteSub: (id: string) => void;
-  onAddMsi: (msi: Omit<Installment, 'id'>) => void;
   onUpdateMsi: (id: string, patch: Partial<Installment>) => void;
   onAdvanceMsi: (id: string, delta: 1 | -1) => void;
   onDeleteMsi: (id: string) => void;
-  onAddPurchase: (p: Omit<MonthlyPurchase, 'id'>) => void;
   onUpdatePurchase: (id: string, patch: Partial<MonthlyPurchase>) => void;
   onDeletePurchase: (id: string) => void;
   onUpdateGuardadito: (patch: Partial<FinanceState['guardadito']>) => void;
   onAddAdjustment: (adj: Omit<Adjustment, 'id'>) => void;
   onDeleteAdjustment: (id: string) => void;
-  onCloseCycle: (options: {
-    nextCycleLabel: string;
-    nextTotalWeeks?: number;
-    resetGuardadito?: boolean;
-    resetSubDiscount?: boolean;
-    clearMonthlyPurchases?: boolean;
-  }) => void;
+  onOpenCardExpense: (mode: CardExpenseMode) => void;
+  onOpenPayCards: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -99,17 +91,16 @@ export function DebtsView({
   onAddSub,
   onUpdateSub,
   onDeleteSub,
-  onAddMsi,
   onUpdateMsi,
   onAdvanceMsi,
   onDeleteMsi,
-  onAddPurchase,
   onUpdatePurchase,
   onDeletePurchase,
   onUpdateGuardadito,
   onAddAdjustment,
   onDeleteAdjustment,
-  onCloseCycle,
+  onOpenCardExpense,
+  onOpenPayCards,
   onNotify,
 }: DebtsViewProps) {
   const [subModalOpen, setSubModalOpen] = useState(false);
@@ -170,20 +161,9 @@ export function DebtsView({
     String(state.guardadito.amount)
   );
 
-  const [closeCycleOpen, setCloseCycleOpen] = useState(false);
-  const [rolloverForm, setRolloverForm] = useState({
-    nextCycleLabel: 'Ciclo Enero – Febrero',
-    nextTotalWeeks: String(state.totalWeeks),
-    resetGuardadito: true,
-    resetSubDiscount: true,
-    clearMonthlyPurchases: true,
-  });
-
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
-  const [showArchivedMsi, setShowArchivedMsi] = useState(false);
 
   const activeMsi = state.installments.filter((m) => m.active);
-  const archivedMsi = state.installments.filter((m) => !m.active);
 
   const handleConfirmDelete = () => {
     if (!pendingDelete) return;
@@ -254,21 +234,6 @@ export function DebtsView({
     setSubModalOpen(false);
   };
 
-  const openNewMsi = () => {
-    setEditingMsi(null);
-    setMsiForm({
-      name: '',
-      monthlyAmount: '',
-      currentPayment: '1',
-      totalPayments: '6',
-      card: 'nu',
-      chargeDay: '',
-      brand: 'none',
-      note: '',
-    });
-    setMsiModalOpen(true);
-  };
-
   const openEditMsi = (msi: Installment) => {
     setEditingMsi(msi);
     setMsiForm({
@@ -286,6 +251,7 @@ export function DebtsView({
 
   const submitMsi = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingMsi) return;
     const total = Math.max(1, parseInt(msiForm.totalPayments, 10) || 1);
     const current = Math.min(total, Math.max(1, parseInt(msiForm.currentPayment, 10) || 1));
     const parsedDay = parseInt(msiForm.chargeDay, 10);
@@ -301,30 +267,11 @@ export function DebtsView({
           : undefined,
       brand: msiForm.brand,
       note: msiForm.note.trim() || undefined,
-      active: editingMsi ? editingMsi.active : true,
+      active: editingMsi.active,
     };
-    if (editingMsi) {
-      onUpdateMsi(editingMsi.id, payload);
-      onNotify(`Compra a meses "${payload.name}" actualizada`);
-    } else {
-      onAddMsi(payload);
-      onNotify(`Compra a meses "${payload.name}" agregada`);
-    }
+    onUpdateMsi(editingMsi.id, payload);
+    onNotify(`Compra a meses "${payload.name}" actualizada`);
     setMsiModalOpen(false);
-  };
-
-  const openNewPurchase = () => {
-    setEditingPurchase(null);
-    setPurchaseForm({
-      name: '',
-      grossAmount: '',
-      creditAmount: '0',
-      card: 'nu',
-      dateISO: getTodayISO(),
-      brand: 'none',
-      note: '',
-    });
-    setPurchaseModalOpen(true);
   };
 
   const openEditPurchase = (p: MonthlyPurchase) => {
@@ -343,6 +290,7 @@ export function DebtsView({
 
   const submitPurchase = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingPurchase) return;
     const payload = {
       name: purchaseForm.name.trim(),
       grossAmount: Math.max(0, parseFloat(purchaseForm.grossAmount) || 0),
@@ -352,13 +300,8 @@ export function DebtsView({
       brand: purchaseForm.brand,
       note: purchaseForm.note.trim() || undefined,
     };
-    if (editingPurchase) {
-      onUpdatePurchase(editingPurchase.id, payload);
-      onNotify(`Compra "${payload.name}" actualizada`);
-    } else {
-      onAddPurchase(payload);
-      onNotify(`Compra "${payload.name}" agregada al mes`);
-    }
+    onUpdatePurchase(editingPurchase.id, payload);
+    onNotify(`Compra "${payload.name}" actualizada`);
     setPurchaseModalOpen(false);
   };
 
@@ -396,14 +339,24 @@ export function DebtsView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCloseCycleOpen(true)}
-          className="btn-primary flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Cerrar ciclo y avanzar mes
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenCardExpense('single')}
+            className="btn-secondary flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Gasto tarjeta
+          </button>
+          <button
+            type="button"
+            onClick={onOpenPayCards}
+            className="btn-primary flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium"
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            Ya pagué las tarjetas
+          </button>
+        </div>
       </div>
 
       {/* 1. Suscripciones fijas */}
@@ -562,7 +515,7 @@ export function DebtsView({
             </span>
             <button
               type="button"
-              onClick={openNewMsi}
+              onClick={() => onOpenCardExpense('msi')}
               className="btn-secondary flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-medium"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -636,7 +589,7 @@ export function DebtsView({
                         onAdvanceMsi(msi.id, 1);
                         onNotify(
                           msi.currentPayment >= msi.totalPayments
-                            ? `"${msi.name}" liquidado`
+                            ? `"${msi.name}" liquidada y removida de tus deudas`
                             : `"${msi.name}" avanzó a ${msi.currentPayment + 1}/${msi.totalPayments}`
                         );
                       }}
@@ -678,42 +631,6 @@ export function DebtsView({
             );
           })}
         </div>
-
-        {archivedMsi.length > 0 && (
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowArchivedMsi((v) => !v)}
-              className="text-xs font-medium text-[var(--ink-2)] hover:text-[var(--ink)]"
-            >
-              {showArchivedMsi
-                ? 'Ocultar compras liquidadas'
-                : `Ver compras liquidadas (${archivedMsi.length})`}
-            </button>
-            {showArchivedMsi && (
-              <div className="hairline-y mt-3 divide-fade">
-                {archivedMsi.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between py-2.5 text-xs"
-                  >
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-[var(--signal-safe)]" aria-hidden="true" />
-                      <strong>{m.name}</strong> ({m.totalPayments}/{m.totalPayments})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateMsi(m.id, { active: true })}
-                      className="text-[var(--signal-charge)] hover:underline"
-                    >
-                      Reactivar
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       {/* 3. Compras del mes + Guardadito y Extras */}
@@ -731,7 +648,7 @@ export function DebtsView({
             </div>
             <button
               type="button"
-              onClick={openNewPurchase}
+              onClick={() => onOpenCardExpense('single')}
               className="btn-secondary flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1375,126 +1292,6 @@ export function DebtsView({
           </div>
           <button type="submit" className="btn-primary min-h-[44px] w-full rounded-full text-sm font-medium">
             Guardar guardadito
-          </button>
-        </form>
-      </Modal>
-
-      <Modal
-        open={closeCycleOpen}
-        onClose={() => setCloseCycleOpen(false)}
-        title="Cerrar ciclo y avanzar al siguiente mes"
-        subtitle="Se archivará este ciclo en tu historial y tus compras a meses (MSI) avanzarán +1 pago."
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onCloseCycle({
-              nextCycleLabel: rolloverForm.nextCycleLabel,
-              nextTotalWeeks: parseInt(rolloverForm.nextTotalWeeks, 10) || 4,
-              resetGuardadito: rolloverForm.resetGuardadito,
-              resetSubDiscount: rolloverForm.resetSubDiscount,
-              clearMonthlyPurchases: rolloverForm.clearMonthlyPurchases,
-            });
-            onNotify(`Ciclo cerrado. ¡Bienvenido a ${rolloverForm.nextCycleLabel}!`);
-            setCloseCycleOpen(false);
-          }}
-          className="space-y-4"
-        >
-          <div className="hairline-y divide-fade py-2 text-xs">
-            <div className="flex items-center gap-1.5 pb-2 font-medium text-[var(--signal-msi)]">
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-              Vista previa de compras a meses:
-            </div>
-            {activeMsi.map((m) => (
-              <div key={m.id} className="flex justify-between py-1.5 font-mono-num">
-                <span>{m.name}</span>
-                <span>
-                  {m.currentPayment >= m.totalPayments
-                    ? `${m.currentPayment}/${m.totalPayments} → Liquidada`
-                    : `${m.currentPayment}/${m.totalPayments} → ${m.currentPayment + 1}/${m.totalPayments}`}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="next-cycle-label" className="mb-1 block text-sm font-medium">
-                Nombre del nuevo ciclo
-              </label>
-              <input
-                id="next-cycle-label"
-                className="input-ledger"
-                value={rolloverForm.nextCycleLabel}
-                onChange={(e) =>
-                  setRolloverForm((f) => ({ ...f, nextCycleLabel: e.target.value }))
-                }
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="next-cycle-weeks" className="mb-1 block text-sm font-medium">
-                Semanas del nuevo ciclo
-              </label>
-              <input
-                id="next-cycle-weeks"
-                type="number"
-                min="1"
-                max="12"
-                className="input-ledger font-mono-num"
-                value={rolloverForm.nextTotalWeeks}
-                onChange={(e) =>
-                  setRolloverForm((f) => ({ ...f, nextTotalWeeks: e.target.value }))
-                }
-                required
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 text-sm">
-            <label className="flex items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={rolloverForm.clearMonthlyPurchases}
-                onChange={(e) =>
-                  setRolloverForm((f) => ({
-                    ...f,
-                    clearMonthlyPurchases: e.target.checked,
-                  }))
-                }
-                className="h-4 w-4"
-              />
-              Limpiar compras puntuales del mes (ej. Navidad)
-            </label>
-            <label className="flex items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={rolloverForm.resetGuardadito}
-                onChange={(e) =>
-                  setRolloverForm((f) => ({ ...f, resetGuardadito: e.target.checked }))
-                }
-                className="h-4 w-4"
-              />
-              Reiniciar guardadito a $0 (ya no siempre existe)
-            </label>
-            <label className="flex items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={rolloverForm.resetSubDiscount}
-                onChange={(e) =>
-                  setRolloverForm((f) => ({
-                    ...f,
-                    resetSubDiscount: e.target.checked,
-                  }))
-                }
-                className="h-4 w-4"
-              />
-              Desactivar abono −$500 de suscripciones para el nuevo mes
-            </label>
-          </div>
-
-          <button type="submit" className="btn-primary min-h-[44px] w-full rounded-full text-sm font-medium">
-            Confirmar cierre de ciclo
           </button>
         </form>
       </Modal>
