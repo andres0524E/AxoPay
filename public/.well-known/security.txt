@@ -1,0 +1,4 @@
+Contact: mailto:andres.0524e@gmail.com
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: es, en
+Canonical: https://andres0524e.github.io/AxoPay/.well-known/security.txt

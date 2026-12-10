@@ -1,11 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState } from '../data/seed';
+import { buildWeeks, createInitialState } from '../data/seed';
+import type { FinanceState } from '../types/finance';
 import { calculateFinanceSummary } from './calculations';
 import { previewNextCycle, rolloverCycleState } from './cycle';
 
+function createSampleState(): FinanceState {
+  const base = createInitialState();
+  return {
+    ...base,
+    cycleLabel: 'Ciclo Prueba',
+    weeklyIncome: 1300,
+    totalWeeks: 5,
+    weeks: buildWeeks(5),
+    cards: {
+      bbva: { id: 'bbva', name: 'BBVA', cutoffDay: 24, paymentDay: 14 },
+      nu: { id: 'nu', name: 'Nu', cutoffDay: 28, paymentDay: 8 },
+    },
+    subscriptions: [
+      { id: 's1', name: 'Servicio A', amount: 300, card: 'bbva', chargeDays: [6], active: true },
+      { id: 's2', name: 'Servicio B', amount: 626, card: 'nu', chargeDays: [1], active: true },
+    ],
+    subscriptionDiscount: { enabled: true, amount: 500, label: 'Abono de $500' },
+    installments: [
+      {
+        id: 'm1',
+        name: 'Compra A',
+        monthlyAmount: 662.23,
+        currentPayment: 8,
+        totalPayments: 12,
+        card: 'nu',
+        active: true,
+      },
+      {
+        id: 'm2',
+        name: 'Compra B',
+        monthlyAmount: 782.19,
+        currentPayment: 2,
+        totalPayments: 3,
+        card: 'bbva',
+        active: true,
+      },
+    ],
+    monthlyPurchases: [
+      {
+        id: 'p1',
+        name: 'Compra Mes',
+        grossAmount: 2615.08,
+        creditAmount: 780.5,
+        card: 'shared',
+        dateISO: '2026-12-07',
+      },
+    ],
+    guardadito: { enabled: true, amount: 1296.99, label: 'Guardadito' },
+  };
+}
+
 describe('calculateFinanceSummary', () => {
-  it('reproduces the exact arithmetic from the user seed note without manual sum errors', () => {
-    const state = createInitialState();
+  it('computes gross/net debt, weekly target, and weekly free cash accurately', () => {
+    const state = createSampleState();
     const summary = calculateFinanceSummary(state, new Date(2026, 11, 7));
 
     expect(summary.subscriptionsGross).toBeCloseTo(926, 2);
@@ -29,26 +81,19 @@ describe('calculateFinanceSummary', () => {
     expect(summary.thisWeekRemainingFree).toBeCloseTo(818.398, 3);
   });
 
-  it('recalculates remaining weekly target when a week is skipped or partially saved', () => {
-    const state = createInitialState();
-    // Semana 1 solo aparta 200 en vez de 481.60
-    state.weeks[0] = {
-      index: 0,
-      label: 'Sem 1',
-      savedAmount: 200,
-      status: 'partial',
-    };
+  it('recalculates remaining weekly target when a week is partially saved', () => {
+    const state = createSampleState();
+    state.weeks[0] = { index: 0, label: 'Sem 1', savedAmount: 200, status: 'partial' };
     state.currentWeekIndex = 1;
 
     const summary = calculateFinanceSummary(state, new Date(2026, 11, 14));
     expect(summary.totalSavedSoFar).toBeCloseTo(200, 2);
     expect(summary.remainingDebtToSave).toBeCloseTo(2208.01, 2);
-    // Quedan 4 semanas (Sem 2..5)
     expect(summary.weeklyTarget).toBeCloseTo(2208.01 / 4, 2);
   });
 
   it('handles toggling off guardadito and subscription discount', () => {
-    const state = createInitialState();
+    const state = createSampleState();
     state.subscriptionDiscount.enabled = false;
     state.guardadito.enabled = false;
 
@@ -60,10 +105,10 @@ describe('calculateFinanceSummary', () => {
   });
 
   it('isolates cash expenses from debt totals and only reduces weekly remaining free cash', () => {
-    const state = createInitialState();
+    const state = createSampleState();
     state.cashExpenses.push({
       id: 'cash-1',
-      concept: 'Tacos y café',
+      concept: 'Comida',
       amount: 150,
       category: 'Comida',
       dateISO: '2026-12-07',
@@ -78,11 +123,11 @@ describe('calculateFinanceSummary', () => {
   });
 
   it('separates income_debt (reduces debt) from income_free (adds to weekly pocket)', () => {
-    const state = createInitialState();
+    const state = createSampleState();
     state.adjustments.push(
       {
         id: 'adj-1',
-        title: 'Abono familiar a deuda',
+        title: 'Abono a deuda',
         amount: 408.01,
         kind: 'income_debt',
         dateISO: '2026-12-07',
@@ -104,33 +149,32 @@ describe('calculateFinanceSummary', () => {
   });
 
   it('advances installments on cycle rollover and removes completed ones (e.g., 3/3)', () => {
-    const state = createInitialState();
-    // Ponemos Mica en 3/3 para verificar que al cerrar ciclo desaparezca
-    const mica = state.installments.find((m) => m.id === 'msi-mica');
-    if (mica) mica.currentPayment = 3;
+    const state = createSampleState();
+    const m2 = state.installments.find((m) => m.id === 'm2');
+    if (m2) m2.currentPayment = 3;
 
     const preview = previewNextCycle(state, {
-      nextCycleLabel: 'Ciclo Enero – Febrero',
+      nextCycleLabel: 'Ciclo Siguiente',
       resetGuardadito: true,
       resetSubDiscount: true,
     });
-    expect(preview.completedInstallments.map((m) => m.name)).toContain('Mica');
-    expect(preview.monthlyMsiSavings).toBeCloseTo(86, 2);
-    expect(preview.nextSummary.installmentsTotal).toBeCloseTo(1444.42 - 86, 2);
+    expect(preview.completedInstallments.map((m) => m.name)).toContain('Compra B');
+    expect(preview.monthlyMsiSavings).toBeCloseTo(782.19, 2);
+    expect(preview.nextSummary.installmentsTotal).toBeCloseTo(662.23, 2);
 
     const { nextState, archive } = rolloverCycleState(state, {
-      nextCycleLabel: 'Ciclo Enero – Febrero',
+      nextCycleLabel: 'Ciclo Siguiente',
       resetGuardadito: true,
       resetSubDiscount: true,
     });
 
-    const telefono = nextState.installments.find((m) => m.id === 'msi-telefono');
-    const micaAfter = nextState.installments.find((m) => m.id === 'msi-mica');
+    const m1After = nextState.installments.find((m) => m.id === 'm1');
+    const m2After = nextState.installments.find((m) => m.id === 'm2');
 
-    expect(telefono?.currentPayment).toBe(9);
-    expect(telefono?.active).toBe(true);
-    expect(micaAfter).toBeUndefined();
-    expect(archive.completedInstallments).toContain('Mica');
+    expect(m1After?.currentPayment).toBe(9);
+    expect(m1After?.active).toBe(true);
+    expect(m2After).toBeUndefined();
+    expect(archive.completedInstallments).toContain('Compra B');
     expect(nextState.monthlyPurchases).toHaveLength(0);
     expect(nextState.weeks.every((w) => w.status === 'pending' && w.savedAmount === 0)).toBe(true);
   });

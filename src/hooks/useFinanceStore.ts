@@ -13,6 +13,7 @@ import type {
 } from '../types/finance';
 import { calculateFinanceSummary } from '../utils/calculations';
 import { rolloverCycleState } from '../utils/cycle';
+import { safeJsonParse, sanitizeText } from '../utils/security';
 
 const STORAGE_KEY = 'axopay_finanzas_v1';
 const LEGACY_STORAGE_KEY = 'cabal_finanzas_v1';
@@ -47,22 +48,27 @@ export function sanitizeLoadedState(raw: unknown): FinanceState {
       ? 'Abono de $500'
       : rawDiscLabel;
 
-  const upgradedSubscriptions = candidate.subscriptions.map((s) =>
-    s.id === 'sub-prime' && (!s.brand || s.brand === 'none')
-      ? { ...s, brand: 'prime' as const }
-      : s
-  );
+  const upgradedSubscriptions = candidate.subscriptions.map((s) => ({
+    ...s,
+    name: sanitizeText(s.name, 60) || 'Suscripción',
+    note: s.note ? sanitizeText(s.note, 100) : undefined,
+    brand:
+      s.id === 'sub-prime' && (!s.brand || s.brand === 'none')
+        ? ('prime' as const)
+        : s.brand,
+  }));
 
   return {
     ...fallback,
     ...candidate,
     version: 2,
+    cycleLabel: sanitizeText(candidate.cycleLabel, 60) || fallback.cycleLabel,
     theme: isLegacyV1 ? 'dark' : candidate.theme === 'light' ? 'light' : 'dark',
     subscriptions: upgradedSubscriptions,
     subscriptionDiscount: candidate.subscriptionDiscount
       ? {
           ...candidate.subscriptionDiscount,
-          label: cleanDiscLabel,
+          label: sanitizeText(cleanDiscLabel, 60) || 'Abono de $500',
         }
       : fallback.subscriptionDiscount,
     weeklyIncome: Number.isFinite(candidate.weeklyIncome)
@@ -74,11 +80,32 @@ export function sanitizeLoadedState(raw: unknown): FinanceState {
       totalWeeks - 1
     ),
     weeks,
+    installments: candidate.installments.map((m) => ({
+      ...m,
+      name: sanitizeText(m.name, 60) || 'Compra a meses',
+      note: m.note ? sanitizeText(m.note, 100) : undefined,
+    })),
     monthlyPurchases: Array.isArray(candidate.monthlyPurchases)
-      ? candidate.monthlyPurchases
+      ? candidate.monthlyPurchases.map((p) => ({
+          ...p,
+          name: sanitizeText(p.name, 60) || 'Compra',
+          note: p.note ? sanitizeText(p.note, 100) : undefined,
+        }))
       : fallback.monthlyPurchases,
-    adjustments: Array.isArray(candidate.adjustments) ? candidate.adjustments : [],
-    cashExpenses: Array.isArray(candidate.cashExpenses) ? candidate.cashExpenses : [],
+    adjustments: Array.isArray(candidate.adjustments)
+      ? candidate.adjustments.map((a) => ({
+          ...a,
+          title: sanitizeText(a.title, 60) || 'Movimiento',
+          note: a.note ? sanitizeText(a.note, 100) : undefined,
+        }))
+      : [],
+    cashExpenses: Array.isArray(candidate.cashExpenses)
+      ? candidate.cashExpenses.map((e) => ({
+          ...e,
+          concept: sanitizeText(e.concept, 60) || e.category,
+          note: e.note ? sanitizeText(e.note, 100) : undefined,
+        }))
+      : [],
     history: Array.isArray(candidate.history) ? candidate.history : [],
   };
 }
@@ -89,7 +116,7 @@ function loadInitialState(): FinanceState {
       window.localStorage.getItem(STORAGE_KEY) ??
       window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return createInitialState();
-    return sanitizeLoadedState(JSON.parse(raw));
+    return sanitizeLoadedState(safeJsonParse(raw, 1_024_000));
   } catch {
     return createInitialState();
   }
@@ -472,14 +499,20 @@ export function useFinanceStore() {
   const importJSON = useCallback(
     (rawText: string): { ok: boolean; error?: string } => {
       try {
-        const parsed = JSON.parse(rawText);
-        if (!parsed || typeof parsed !== 'object' || !parsed.cards || !parsed.subscriptions) {
+        const parsed = safeJsonParse(rawText);
+        if (!parsed || typeof parsed !== 'object' || !('cards' in parsed) || !('subscriptions' in parsed)) {
           return { ok: false, error: 'El archivo no tiene el formato válido de AxoPay.' };
         }
         mutateState(() => sanitizeLoadedState(parsed));
         return { ok: true };
-      } catch {
-        return { ok: false, error: 'No se pudo leer el archivo JSON.' };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error && err.message.includes('tamaño')
+              ? err.message
+              : 'No se pudo leer el archivo JSON.',
+        };
       }
     },
     [mutateState]
@@ -489,11 +522,26 @@ export function useFinanceStore() {
     mutateState(() => createInitialState());
   }, [mutateState]);
 
+  const clearLocalVaultData = useCallback(() => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // Silencioso
+    }
+    setState((prev) => ({
+      ...createInitialState(),
+      theme: prev.theme,
+    }));
+    setLocalRevision(0);
+  }, []);
+
   return {
     state,
     summary,
     localRevision,
     replaceStateFromCloud,
+    clearLocalVaultData,
     toggleTheme,
     updateCycleSettings,
     updateCard,

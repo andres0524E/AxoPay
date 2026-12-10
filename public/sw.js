@@ -1,11 +1,14 @@
-const CACHE_NAME = 'axopay-v1';
+const CACHE_NAME = 'axopay-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png'])
-    ).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll(['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png'])
+      )
+      .catch(() => {})
   );
 });
 
@@ -25,9 +28,11 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  // Nunca cachear respuestas de API externas (ej. Supabase)
+  if (url.origin !== self.location.origin || url.hostname.endsWith('supabase.co')) {
+    return;
+  }
 
-  // Network-first so GitHub Pages updates appear immediately, falling back to cache offline
   event.respondWith(
     fetch(request)
       .then((response) => {

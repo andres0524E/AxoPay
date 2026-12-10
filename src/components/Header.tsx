@@ -2,6 +2,8 @@ import {
   CalendarDays,
   Cloud,
   CreditCard,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Moon,
   Plus,
@@ -20,8 +22,10 @@ interface HeaderProps {
   currentWeekNumber: number;
   totalWeeks: number;
   theme: 'light' | 'dark';
+  privacyMode: boolean;
   cloudStatus: CloudSyncStatus;
   onToggleTheme: () => void;
+  onTogglePrivacy: () => void;
   onOpenQuickCash: () => void;
   onOpenCardExpense: () => void;
   onOpenCloudSync: () => void;
@@ -42,8 +46,10 @@ export function Header({
   currentWeekNumber,
   totalWeeks,
   theme,
+  privacyMode,
   cloudStatus,
   onToggleTheme,
+  onTogglePrivacy,
   onOpenQuickCash,
   onOpenCardExpense,
   onOpenCloudSync,
@@ -169,11 +175,27 @@ export function Header({
 
           <button
             type="button"
+            onClick={onTogglePrivacy}
+            aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
+            title={privacyMode ? 'Mostrar montos (P)' : 'Modo privacidad (P)'}
+            className={`btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full ${
+              privacyMode ? 'border-[var(--signal-charge)] text-[var(--signal-charge)]' : ''
+            }`}
+          >
+            {privacyMode ? (
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleTheme}
             aria-label={
               theme === 'dark' ? 'Activar modo claro' : 'Activar modo oscuro'
             }
-            className="btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full"
+            className="btn-secondary hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-full sm:flex"
           >
             {theme === 'dark' ? (
               <Sun className="h-4 w-4" aria-hidden="true" />

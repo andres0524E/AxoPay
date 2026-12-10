@@ -8,30 +8,14 @@ export interface SupabaseRuntimeConfig {
 
 const CONFIG_STORAGE_KEY = 'axopay_supabase_config_v1';
 
-export const SQL_SCHEMA_SNIPPET = `create table if not exists public.axopay_user_state (
-  user_id uuid primary key references auth.users (id) on delete cascade,
-  state jsonb not null,
-  updated_at timestamptz not null default now()
-);
-
-alter table public.axopay_user_state enable row level security;
-
-drop policy if exists "Leer estado propio" on public.axopay_user_state;
-create policy "Leer estado propio" on public.axopay_user_state
-  for select using (auth.uid() = user_id);
-
-drop policy if exists "Insertar estado propio" on public.axopay_user_state;
-create policy "Insertar estado propio" on public.axopay_user_state
-  for insert with check (auth.uid() = user_id);
-
-drop policy if exists "Actualizar estado propio" on public.axopay_user_state;
-create policy "Actualizar estado propio" on public.axopay_user_state
-  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
-
-alter publication supabase_realtime add table public.axopay_user_state;`;
-
 let cachedKey = '';
 let cachedClient: SupabaseClient | null = null;
+
+export function isEnvSupabaseLocked(): boolean {
+  const envUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
+  const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  return Boolean(envUrl && envKey);
+}
 
 export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
@@ -47,24 +31,35 @@ export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
     const url = (parsed.url ?? '').trim();
     const anonKey = (parsed.anonKey ?? '').trim();
     if (!url || !anonKey) return null;
-    return { url, anonKey, source: 'local' };
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== 'https:') return null;
+    return { url: parsedUrl.origin, anonKey, source: 'local' };
   } catch {
     return null;
   }
 }
 
-export function saveSupabaseConfig(url: string, anonKey: string): void {
-  const cleanUrl = url.trim().replace(/\/+$/, '');
-  const cleanKey = anonKey.trim();
-  window.localStorage.setItem(
-    CONFIG_STORAGE_KEY,
-    JSON.stringify({ url: cleanUrl, anonKey: cleanKey })
-  );
-  cachedKey = '';
-  cachedClient = null;
+export function saveSupabaseConfig(url: string, anonKey: string): boolean {
+  if (isEnvSupabaseLocked()) return false;
+  try {
+    const parsedUrl = new URL(url.trim());
+    if (parsedUrl.protocol !== 'https:') return false;
+    const cleanKey = anonKey.trim();
+    if (!cleanKey) return false;
+    window.localStorage.setItem(
+      CONFIG_STORAGE_KEY,
+      JSON.stringify({ url: parsedUrl.origin, anonKey: cleanKey })
+    );
+    cachedKey = '';
+    cachedClient = null;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function clearSupabaseConfig(): void {
+  if (isEnvSupabaseLocked()) return;
   window.localStorage.removeItem(CONFIG_STORAGE_KEY);
   cachedKey = '';
   cachedClient = null;

@@ -8,29 +8,29 @@ describe('cloud sync migration safety', () => {
     expect(hasUserModifiedState(seed)).toBe(false);
   });
 
-  it('always uploads local iPhone data when cloud has no record yet', () => {
-    const iphoneState = createInitialState();
-    iphoneState.cashExpenses.push({
-      id: 'cash-iphone-1',
-      concept: 'Café iPhone',
+  it('always uploads local device data when cloud has no record yet', () => {
+    const deviceState = createInitialState();
+    deviceState.cashExpenses.push({
+      id: 'cash-1',
+      concept: 'Café',
       amount: 65,
       category: 'Antojos',
       dateISO: '2026-12-10',
       weekIndex: 0,
     });
-    iphoneState.updatedAtISO = '2026-12-10T10:00:00.000Z';
+    deviceState.updatedAtISO = '2026-12-10T10:00:00.000Z';
 
-    expect(hasUserModifiedState(iphoneState)).toBe(true);
-    expect(decideInitialSyncAction(iphoneState, null)).toBe('upload_local');
+    expect(hasUserModifiedState(deviceState)).toBe(true);
+    expect(decideInitialSyncAction(deviceState, null)).toBe('upload_local');
   });
 
   it('downloads cloud data onto a fresh unmodified device (e.g. PC)', () => {
     const freshPc = createInitialState();
-    const cloudFromIphone = createInitialState();
-    cloudFromIphone.weeklyIncome = 1500;
-    cloudFromIphone.updatedAtISO = '2026-12-10T10:00:00.000Z';
+    const cloudState = createInitialState();
+    cloudState.weeklyIncome = 1500;
+    cloudState.updatedAtISO = '2026-12-10T10:00:00.000Z';
 
-    expect(decideInitialSyncAction(freshPc, cloudFromIphone)).toBe('download_cloud');
+    expect(decideInitialSyncAction(freshPc, cloudState)).toBe('download_cloud');
   });
 
   it('returns noop when local and cloud hold identical user data', () => {
@@ -38,7 +38,7 @@ describe('cloud sync migration safety', () => {
     local.weeklyIncome = 1400;
     const cloud = createInitialState();
     cloud.weeklyIncome = 1400;
-    cloud.theme = 'light'; // tema visual por dispositivo no es conflicto
+    cloud.theme = 'light';
 
     expect(decideInitialSyncAction(local, cloud)).toBe('noop');
   });

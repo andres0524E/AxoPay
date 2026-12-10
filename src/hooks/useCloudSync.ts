@@ -8,12 +8,15 @@ import {
   type SupabaseRuntimeConfig,
 } from '../lib/supabase';
 import type { FinanceState } from '../types/finance';
+import { toFriendlyAuthError, toFriendlySyncError } from '../utils/security';
 import { decideInitialSyncAction, statesHaveSameData } from '../utils/sync';
 import { sanitizeLoadedState } from './useFinanceStore';
 
 export type CloudSyncStatus =
   | 'unconfigured'
+  | 'checking'
   | 'signed_out'
+  | 'setup_required'
   | 'syncing'
   | 'synced'
   | 'conflict'
@@ -23,6 +26,7 @@ interface UseCloudSyncOptions {
   state: FinanceState;
   localRevision: number;
   replaceStateFromCloud: (incoming: FinanceState) => void;
+  clearLocalVaultData: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -30,12 +34,14 @@ export function useCloudSync({
   state,
   localRevision,
   replaceStateFromCloud,
+  clearLocalVaultData,
   onNotify,
 }: UseCloudSyncOptions) {
   const [config, setConfig] = useState<SupabaseRuntimeConfig | null>(getSupabaseConfig);
   const [user, setUser] = useState<User | null>(null);
+  const [isAuthorized, setIsAuthorized] = useState(false);
   const [status, setStatus] = useState<CloudSyncStatus>(() =>
-    getSupabaseConfig() ? 'signed_out' : 'unconfigured'
+    getSupabaseConfig() ? 'checking' : 'unconfigured'
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -44,6 +50,7 @@ export function useCloudSync({
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  const adminCacheRef = useRef<Map<string, boolean>>(new Map());
   const initialSyncedUserRef = useRef<string | null>(null);
   const skipNextUploadRef = useRef(false);
 
@@ -67,7 +74,7 @@ export function useCloudSync({
 
       if (error) {
         setStatus('error');
-        setErrorMessage(error.message);
+        setErrorMessage(toFriendlySyncError());
         return false;
       }
 
@@ -94,7 +101,7 @@ export function useCloudSync({
 
       if (error) {
         setStatus('error');
-        setErrorMessage(error.message);
+        setErrorMessage(toFriendlySyncError());
         return;
       }
 
@@ -105,14 +112,14 @@ export function useCloudSync({
       if (action === 'upload_local') {
         const ok = await uploadState(userId, localState);
         if (ok) {
-          onNotify('Datos de este dispositivo respaldados en la nube');
+          onNotify('Datos respaldados en la bóveda');
         }
       } else if (action === 'download_cloud' && cloudState) {
         skipNextUploadRef.current = true;
         replaceStateFromCloud(cloudState);
         setStatus('synced');
         setLastSyncedAt(data?.updated_at ?? new Date().toISOString());
-        onNotify('Datos sincronizados desde la nube');
+        onNotify('Bóveda sincronizada');
       } else if (action === 'conflict' && cloudState) {
         setConflictCloudState(cloudState);
         setStatus('conflict');
@@ -124,11 +131,75 @@ export function useCloudSync({
     [onNotify, replaceStateFromCloud, uploadState]
   );
 
-  // Inicializar sesión y escuchar cambios de Auth + Realtime
+  const verifyAdminAndSync = useCallback(
+    async (sessionUser: User) => {
+      const client = getSupabaseClient();
+      if (!client) return;
+
+      const cached = adminCacheRef.current.get(sessionUser.id);
+      if (cached === true) {
+        setIsAuthorized(true);
+        if (initialSyncedUserRef.current !== sessionUser.id) {
+          initialSyncedUserRef.current = sessionUser.id;
+          await performInitialSync(sessionUser.id);
+        }
+        return;
+      }
+
+      setStatus('checking');
+      const { data, error } = await client.rpc('es_admin');
+
+      if (error) {
+        const code = (error.code ?? '').toString();
+        const msg = (error.message ?? '').toLowerCase();
+        if (
+          code === '42883' ||
+          code === 'PGRST202' ||
+          msg.includes('could not find the function') ||
+          msg.includes('es_admin')
+        ) {
+          setIsAuthorized(false);
+          setStatus('setup_required');
+          setErrorMessage(
+            'Falta aplicar el script de blindaje en Supabase para habilitar la validación de bóveda.'
+          );
+          return;
+        }
+        setIsAuthorized(false);
+        setStatus('error');
+        setErrorMessage('No se pudo validar tu acceso en el servidor.');
+        return;
+      }
+
+      if (data !== true) {
+        adminCacheRef.current.set(sessionUser.id, false);
+        setIsAuthorized(false);
+        initialSyncedUserRef.current = null;
+        clearLocalVaultData();
+        await client.auth.signOut().catch(() => {});
+        setUser(null);
+        setStatus('signed_out');
+        setErrorMessage('Acceso no autorizado para esta cuenta.');
+        return;
+      }
+
+      adminCacheRef.current.set(sessionUser.id, true);
+      setIsAuthorized(true);
+      setErrorMessage(null);
+      if (initialSyncedUserRef.current !== sessionUser.id) {
+        initialSyncedUserRef.current = sessionUser.id;
+        await performInitialSync(sessionUser.id);
+      }
+    },
+    [clearLocalVaultData, performInitialSync]
+  );
+
+  // Inicializar sesión y escuchar cambios de Auth (nunca await directo dentro de onAuthStateChange)
   useEffect(() => {
     const client = getSupabaseClient();
     if (!client) {
       setUser(null);
+      setIsAuthorized(false);
       setStatus('unconfigured');
       return;
     }
@@ -140,12 +211,12 @@ export function useCloudSync({
       const sessionUser = data.session?.user ?? null;
       setUser(sessionUser);
       if (sessionUser) {
-        if (initialSyncedUserRef.current !== sessionUser.id) {
-          initialSyncedUserRef.current = sessionUser.id;
-          performInitialSync(sessionUser.id);
-        }
+        window.setTimeout(() => {
+          if (mounted) verifyAdminAndSync(sessionUser);
+        }, 0);
       } else {
         initialSyncedUserRef.current = null;
+        setIsAuthorized(false);
         setStatus('signed_out');
       }
     });
@@ -155,12 +226,13 @@ export function useCloudSync({
       const sessionUser = session?.user ?? null;
       setUser(sessionUser);
       if (sessionUser) {
-        if (initialSyncedUserRef.current !== sessionUser.id) {
-          initialSyncedUserRef.current = sessionUser.id;
-          performInitialSync(sessionUser.id);
-        }
+        // Evita deadlock del lock interno de Auth en supabase-js v2
+        window.setTimeout(() => {
+          if (mounted) verifyAdminAndSync(sessionUser);
+        }, 0);
       } else {
         initialSyncedUserRef.current = null;
+        setIsAuthorized(false);
         setConflictCloudState(null);
         setStatus('signed_out');
       }
@@ -170,12 +242,12 @@ export function useCloudSync({
       mounted = false;
       authSub.subscription.unsubscribe();
     };
-  }, [config, performInitialSync]);
+  }, [config, verifyAdminAndSync]);
 
-  // Escuchar cambios en tiempo real desde otro dispositivo (iPhone <-> PC)
+  // Realtime solo cuando está autorizado como admin
   useEffect(() => {
     const client = getSupabaseClient();
-    if (!client || !user) return;
+    if (!client || !user || !isAuthorized) return;
 
     const channel = client
       .channel(`axopay-sync-${user.id}`)
@@ -203,12 +275,12 @@ export function useCloudSync({
     return () => {
       client.removeChannel(channel);
     };
-  }, [user, replaceStateFromCloud]);
+  }, [user, isAuthorized, replaceStateFromCloud]);
 
   // Subir cambios locales con debounce (800ms)
   useEffect(() => {
-    if (!user || localRevision === 0) return;
-    if (status === 'conflict') return;
+    if (!user || !isAuthorized || localRevision === 0) return;
+    if (status === 'conflict' || status === 'setup_required') return;
     if (skipNextUploadRef.current) {
       skipNextUploadRef.current = false;
       return;
@@ -219,14 +291,19 @@ export function useCloudSync({
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [localRevision, user, status, uploadState]);
+  }, [localRevision, user, isAuthorized, status, uploadState]);
 
-  const configureSupabase = useCallback((url: string, anonKey: string) => {
-    saveSupabaseConfig(url, anonKey);
+  const configureSupabase = useCallback((url: string, anonKey: string): boolean => {
+    const ok = saveSupabaseConfig(url, anonKey);
+    if (!ok) {
+      setErrorMessage('Ingresa una URL HTTPS válida y tu clave pública.');
+      return false;
+    }
     const updated = getSupabaseConfig();
     setConfig(updated);
     setErrorMessage(null);
     setStatus(updated ? 'signed_out' : 'unconfigured');
+    return true;
   }, []);
 
   const disconnectConfig = useCallback(async () => {
@@ -235,67 +312,54 @@ export function useCloudSync({
       await client.auth.signOut().catch(() => {});
     }
     clearSupabaseConfig();
+    adminCacheRef.current.clear();
     initialSyncedUserRef.current = null;
+    clearLocalVaultData();
     setUser(null);
+    setIsAuthorized(false);
     setConflictCloudState(null);
     setConfig(getSupabaseConfig());
     setStatus(getSupabaseConfig() ? 'signed_out' : 'unconfigured');
-  }, []);
+  }, [clearLocalVaultData]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
       const client = getSupabaseClient();
-      if (!client) return { ok: false, error: 'Primero conecta tu proyecto Supabase.' };
+      if (!client) return { ok: false, error: 'Servicio no disponible.' };
       setErrorMessage(null);
       const { error } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
       if (error) {
-        setErrorMessage(error.message);
-        return { ok: false, error: error.message };
+        const friendly = toFriendlyAuthError(error.message);
+        setErrorMessage(friendly);
+        return { ok: false, error: friendly };
       }
       return { ok: true };
     },
     []
   );
 
-  const signUp = useCallback(
-    async (
-      email: string,
-      password: string
-    ): Promise<{ ok: boolean; needsConfirmation?: boolean; error?: string }> => {
-      const client = getSupabaseClient();
-      if (!client) return { ok: false, error: 'Primero conecta tu proyecto Supabase.' };
-      setErrorMessage(null);
-      const { data, error } = await client.auth.signUp({
-        email: email.trim(),
-        password,
-      });
-      if (error) {
-        setErrorMessage(error.message);
-        return { ok: false, error: error.message };
-      }
-      const needsConfirmation = !data.session;
-      return { ok: true, needsConfirmation };
-    },
-    []
-  );
-
   const signOut = useCallback(async () => {
     const client = getSupabaseClient();
-    if (!client) return;
-    await client.auth.signOut();
+    if (client) {
+      await client.auth.signOut().catch(() => {});
+    }
+    adminCacheRef.current.clear();
     initialSyncedUserRef.current = null;
+    clearLocalVaultData();
     setUser(null);
+    setIsAuthorized(false);
     setConflictCloudState(null);
+    setErrorMessage(null);
     setStatus('signed_out');
-    onNotify('Sesión cerrada (tus datos locales siguen aquí)');
-  }, [onNotify]);
+    onNotify('Bóveda cerrada y caché local limpio');
+  }, [clearLocalVaultData, onNotify]);
 
   const resolveConflict = useCallback(
     async (choice: 'local' | 'cloud') => {
-      if (!user) return;
+      if (!user || !isAuthorized) return;
       if (choice === 'local') {
         setConflictCloudState(null);
         const ok = await uploadState(user.id, stateRef.current);
@@ -306,21 +370,21 @@ export function useCloudSync({
         setConflictCloudState(null);
         setStatus('synced');
         setLastSyncedAt(new Date().toISOString());
-        onNotify('Se descargaron los datos de la nube');
+        onNotify('Se descargaron los datos de la bóveda');
       }
     },
-    [user, conflictCloudState, uploadState, replaceStateFromCloud, onNotify]
+    [user, isAuthorized, conflictCloudState, uploadState, replaceStateFromCloud, onNotify]
   );
 
   const syncNow = useCallback(async () => {
-    if (!user) return;
-    await uploadState(user.id, stateRef.current);
-    onNotify('Sincronización completada');
-  }, [user, uploadState, onNotify]);
+    if (!user || !isAuthorized) return;
+    const ok = await uploadState(user.id, stateRef.current);
+    if (ok) onNotify('Sincronización completada');
+  }, [user, isAuthorized, uploadState, onNotify]);
 
   const forcePullFromCloud = useCallback(async () => {
     const client = getSupabaseClient();
-    if (!client || !user) return;
+    if (!client || !user || !isAuthorized) return;
     setStatus('syncing');
     const { data, error } = await client
       .from('axopay_user_state')
@@ -330,7 +394,7 @@ export function useCloudSync({
 
     if (error) {
       setStatus('error');
-      setErrorMessage(error.message);
+      setErrorMessage(toFriendlySyncError());
       return;
     }
     if (!data?.state) {
@@ -343,11 +407,12 @@ export function useCloudSync({
     setStatus('synced');
     setLastSyncedAt(data.updated_at ?? new Date().toISOString());
     onNotify('Datos descargados desde la nube');
-  }, [user, replaceStateFromCloud, onNotify]);
+  }, [user, isAuthorized, replaceStateFromCloud, onNotify]);
 
   return {
     config,
     user,
+    isAuthorized,
     status,
     errorMessage,
     lastSyncedAt,
@@ -355,7 +420,6 @@ export function useCloudSync({
     configureSupabase,
     disconnectConfig,
     signIn,
-    signUp,
     signOut,
     resolveConflict,
     syncNow,

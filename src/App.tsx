@@ -16,14 +16,18 @@ import { SettingsModal } from './components/SettingsModal';
 import { CardExpenseModal, type CardExpenseMode } from './components/CardExpenseModal';
 import { PayCardsPreviewModal } from './components/PayCardsPreviewModal';
 import { CloudSyncModal } from './components/CloudSyncModal';
+import { VaultLoginScreen } from './components/VaultLoginScreen';
 import { CelebrationBurst } from './components/CelebrationBurst';
 import { Modal } from './components/Modal';
+
+const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 
 export default function App() {
   const store = useFinanceStore();
   const { state, summary } = store;
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('pulso');
+  const [privacyMode, setPrivacyMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [quickCashOpen, setQuickCashOpen] = useState(false);
@@ -50,8 +54,33 @@ export default function App() {
     state: store.state,
     localRevision: store.localRevision,
     replaceStateFromCloud: store.replaceStateFromCloud,
+    clearLocalVaultData: store.clearLocalVaultData,
     onNotify: notify,
   });
+
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-privacy',
+      privacyMode ? 'true' : 'false'
+    );
+  }, [privacyMode]);
+
+  // Activar modo privacidad automático tras 10 min sin interacción
+  useEffect(() => {
+    if (privacyMode) return;
+    let timer = window.setTimeout(() => setPrivacyMode(true), INACTIVITY_PRIVACY_MS);
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setPrivacyMode(true), INACTIVITY_PRIVACY_MS);
+    };
+    window.addEventListener('pointerdown', resetTimer, { passive: true });
+    window.addEventListener('keydown', resetTimer, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', resetTimer);
+      window.removeEventListener('keydown', resetTimer);
+    };
+  }, [privacyMode]);
 
   useEffect(() => {
     if (!toast) return;
@@ -59,8 +88,12 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Atajo de teclado "E" para abrir gasto rápido en efectivo (cuando no hay modal abierto)
+  const isVaultLocked =
+    Boolean(cloudSync.config) && (!cloudSync.user || !cloudSync.isAuthorized);
+
+  // Atajos de teclado "E" (efectivo) y "P" (privacidad) solo con bóveda desbloqueada
   useEffect(() => {
+    if (isVaultLocked) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -69,20 +102,33 @@ export default function App() {
         return;
       }
       if (
-        e.key.toLowerCase() === 'e' &&
-        !settingsOpen &&
-        !cloudSyncOpen &&
-        !quickCashOpen &&
-        !cardExpenseOpen &&
-        !payCardsOpen
+        settingsOpen ||
+        cloudSyncOpen ||
+        quickCashOpen ||
+        cardExpenseOpen ||
+        payCardsOpen
       ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'e') {
         e.preventDefault();
         setQuickCashOpen(true);
+      } else if (key === 'p') {
+        e.preventDefault();
+        setPrivacyMode((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, cloudSyncOpen, quickCashOpen, cardExpenseOpen, payCardsOpen]);
+  }, [
+    isVaultLocked,
+    settingsOpen,
+    cloudSyncOpen,
+    quickCashOpen,
+    cardExpenseOpen,
+    payCardsOpen,
+  ]);
 
   const openCardExpense = useCallback((mode: CardExpenseMode = 'single') => {
     setCardExpenseMode(mode);
@@ -107,6 +153,19 @@ export default function App() {
     setQuickCashOpen(false);
   };
 
+  if (isVaultLocked) {
+    return (
+      <VaultLoginScreen
+        theme={state.theme}
+        status={cloudSync.status}
+        errorMessage={cloudSync.errorMessage}
+        onToggleTheme={store.toggleTheme}
+        onSignIn={cloudSync.signIn}
+        onSignOut={cloudSync.signOut}
+      />
+    );
+  }
+
   const currentMonthKey = getTodayISO().slice(0, 7);
   const showNewMonthReminder =
     !bannerDismissed &&
@@ -122,8 +181,10 @@ export default function App() {
         currentWeekNumber={state.currentWeekIndex + 1}
         totalWeeks={state.totalWeeks}
         theme={state.theme}
+        privacyMode={privacyMode}
         cloudStatus={cloudSync.status}
         onToggleTheme={store.toggleTheme}
+        onTogglePrivacy={() => setPrivacyMode((p) => !p)}
         onOpenQuickCash={() => setQuickCashOpen(true)}
         onOpenCardExpense={() => openCardExpense('single')}
         onOpenCloudSync={() => setCloudSyncOpen(true)}
@@ -284,7 +345,6 @@ export default function App() {
         onConfigure={cloudSync.configureSupabase}
         onDisconnectConfig={cloudSync.disconnectConfig}
         onSignIn={cloudSync.signIn}
-        onSignUp={cloudSync.signUp}
         onSignOut={cloudSync.signOut}
         onResolveConflict={cloudSync.resolveConflict}
         onSyncNow={cloudSync.syncNow}
@@ -368,7 +428,9 @@ export default function App() {
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           state={state}
+          theme={state.theme}
           cloudUserEmail={cloudSync.user?.email}
+          onToggleTheme={store.toggleTheme}
           onOpenCloudSync={() => setCloudSyncOpen(true)}
           onUpdateCycleSettings={store.updateCycleSettings}
           onUpdateCard={store.updateCard}

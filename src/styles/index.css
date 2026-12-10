@@ -114,6 +114,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.money-sensitive {
+  transition: filter 180ms ease, opacity 180ms ease;
+}
+
+[data-privacy="true"] .money-sensitive {
+  filter: blur(8px);
+  user-select: none;
+  pointer-events: none;
+}
+
 .hairline-t {
   position: relative;
 }

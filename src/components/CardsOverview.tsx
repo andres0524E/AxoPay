@@ -64,7 +64,7 @@ export function CardsOverview({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 font-mono-num text-xs text-[var(--ink-2)]">
+              <div className="money-sensitive flex flex-wrap items-center justify-between gap-2 py-2.5 font-mono-num text-xs text-[var(--ink-2)]">
                 <span>
                   Suscripciones{' '}
                   <strong className="text-[var(--ink)]">

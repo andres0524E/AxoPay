@@ -29,7 +29,7 @@ export function MoneyDisplay({
   const [integerPart, decimalPart = '00'] = formatted.split('.');
 
   return (
-    <span className={`font-mono-num inline-flex items-baseline ${className}`}>
+    <span className={`font-mono-num money-sensitive inline-flex items-baseline ${className}`}>
       {isNegative && <span className="mr-0.5">−</span>}
       <span className={symbolClassName}>$</span>
       <span>{integerPart}</span>

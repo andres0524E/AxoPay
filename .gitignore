@@ -2,6 +2,11 @@ node_modules
 dist
 skills
 *.tsbuildinfo
+*.sql
+*.gs
+*.pem
+*.key
+*.pdf
 .DS_Store
 *.local
 .env

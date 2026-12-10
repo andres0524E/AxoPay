@@ -297,7 +297,7 @@ export function WeeklyPulseHero({
                 </div>
 
                 <div className="mt-2">
-                  <div className="font-mono-num text-sm font-medium text-[var(--ink)]">
+                  <div className="font-mono-num money-sensitive text-sm font-medium text-[var(--ink)]">
                     {week.status === 'saved' || week.status === 'partial'
                       ? formatMXN(week.savedAmount)
                       : week.status === 'skipped'
@@ -364,7 +364,7 @@ export function WeeklyPulseHero({
           </div>
         </div>
 
-        <div className="hairline-y flex flex-wrap items-center justify-center gap-x-5 gap-y-3 py-3.5 text-center font-mono-num text-xs sm:text-sm">
+        <div className="hairline-y money-sensitive flex flex-wrap items-center justify-center gap-x-5 gap-y-3 py-3.5 text-center font-mono-num text-xs sm:text-sm">
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[var(--ink-3)]">
               Suscripciones

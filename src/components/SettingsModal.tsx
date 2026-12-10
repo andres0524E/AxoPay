@@ -9,7 +9,9 @@ interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   state: FinanceState;
+  theme: 'light' | 'dark';
   cloudUserEmail?: string;
+  onToggleTheme: () => void;
   onOpenCloudSync: () => void;
   onUpdateCycleSettings: (patch: {
     cycleLabel?: string;
@@ -28,7 +30,9 @@ export function SettingsModal({
   open,
   onClose,
   state,
+  theme,
   cloudUserEmail,
+  onToggleTheme,
   onOpenCloudSync,
   onUpdateCycleSettings,
   onUpdateCard,
@@ -252,6 +256,18 @@ export function SettingsModal({
             Guardar ajustes
           </button>
         </form>
+
+        {/* Tema visual (también accesible en móvil) */}
+        <div className="hairline-t flex items-center justify-between gap-3 pt-4 sm:hidden">
+          <span className="text-sm font-medium">Apariencia</span>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="btn-secondary min-h-[40px] rounded-full px-4 text-xs font-medium"
+          >
+            {theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          </button>
+        </div>
 
         {/* Base de datos en la nube (Supabase) */}
         <div className="hairline-t space-y-2.5 pt-4">
