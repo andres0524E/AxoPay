@@ -14,6 +14,11 @@ const ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard 
 ];
 
 export function MobileNav({ activeTab, onSelectTab }: MobileNavProps) {
+  const activeIdx = Math.max(
+    0,
+    ITEMS.findIndex((t) => t.id === activeTab)
+  );
+
   return (
     <nav
       aria-label="Navegación móvil"
@@ -21,9 +26,14 @@ export function MobileNav({ activeTab, onSelectTab }: MobileNavProps) {
       style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
     >
       <div
-        className="grid grid-cols-4 gap-1 rounded-full border border-[var(--line-strong)] p-1.5 backdrop-blur-xl shadow-2xl"
+        className="relative grid grid-cols-4 rounded-full border border-[var(--line-strong)] p-1.5 backdrop-blur-xl shadow-2xl"
         style={{ backgroundColor: 'var(--bg-header)' }}
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 w-[calc((100%-12px)/4)] rounded-full bg-[var(--cta-bg)] transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          style={{ transform: `translateX(${activeIdx * 100}%)` }}
+        />
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -32,9 +42,9 @@ export function MobileNav({ activeTab, onSelectTab }: MobileNavProps) {
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`relative z-10 flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-medium transition-colors ${
                 isActive
-                  ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)]'
+                  ? 'text-[var(--cta-ink)]'
                   : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
               }`}
             >

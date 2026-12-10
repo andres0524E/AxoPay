@@ -73,8 +73,11 @@ function SegmentedTickMeter({
         return (
           <span
             key={i}
-            className="h-3 flex-1 rounded-[2px] transition-colors"
+            className={`tick-segment h-3 flex-1 rounded-[2px] ${
+              filled ? 'tick-segment-filled' : ''
+            }`}
             style={{
+              animationDelay: filled ? `${i * 22}ms` : undefined,
               backgroundColor: filled ? 'var(--signal-msi)' : 'var(--line)',
             }}
           />

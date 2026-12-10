@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  Cloud,
   CreditCard,
   LayoutDashboard,
   Moon,
@@ -8,6 +9,7 @@ import {
   Sun,
   Wallet,
 } from 'lucide-react';
+import type { CloudSyncStatus } from '../hooks/useCloudSync';
 
 export type ActiveTab = 'pulso' | 'deudas' | 'calendario' | 'efectivo';
 
@@ -18,9 +20,11 @@ interface HeaderProps {
   currentWeekNumber: number;
   totalWeeks: number;
   theme: 'light' | 'dark';
+  cloudStatus: CloudSyncStatus;
   onToggleTheme: () => void;
   onOpenQuickCash: () => void;
   onOpenCardExpense: () => void;
+  onOpenCloudSync: () => void;
   onOpenSettings: () => void;
 }
 
@@ -38,12 +42,28 @@ export function Header({
   currentWeekNumber,
   totalWeeks,
   theme,
+  cloudStatus,
   onToggleTheme,
   onOpenQuickCash,
   onOpenCardExpense,
+  onOpenCloudSync,
   onOpenSettings,
 }: HeaderProps) {
   const isDebtsTab = activeTab === 'deudas';
+  const activeIdx = Math.max(
+    0,
+    TABS.findIndex((t) => t.id === activeTab)
+  );
+
+  const cloudDotColor =
+    cloudStatus === 'synced'
+      ? 'var(--signal-safe)'
+      : cloudStatus === 'syncing' || cloudStatus === 'conflict'
+        ? 'var(--signal-msi)'
+        : cloudStatus === 'error'
+          ? 'var(--signal-alert)'
+          : 'var(--ink-3)';
+
   return (
     <header
       className="hairline-b sticky top-0 z-30 backdrop-blur-xl"
@@ -76,11 +96,16 @@ export function Header({
           </div>
         </div>
 
-        {/* Navegación escritorio sin caja pesada */}
+        {/* Navegación escritorio con indicador deslizante */}
         <nav
           aria-label="Secciones principales"
-          className="hidden items-center gap-1 md:flex"
+          className="relative hidden grid-cols-4 rounded-full border border-[var(--line)] bg-[var(--bg-elevated)] p-1 md:grid"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] rounded-full bg-[var(--bg-hover)] transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            style={{ transform: `translateX(${activeIdx * 100}%)` }}
+          />
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -89,9 +114,9 @@ export function Header({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className={`relative flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors ${
+                className={`relative z-10 flex min-h-[36px] min-w-[92px] items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[var(--bg-hover)] text-[var(--ink)]'
+                    ? 'text-[var(--ink)]'
                     : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
                 }`}
               >
@@ -102,7 +127,7 @@ export function Header({
           })}
         </nav>
 
-        {/* Acciones rápidas (contextuales según pestaña) */}
+        {/* Acciones rápidas */}
         <div className="flex shrink-0 items-center gap-1.5">
           {isDebtsTab ? (
             <button
@@ -126,6 +151,21 @@ export function Header({
               </kbd>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenCloudSync}
+            aria-label="Sincronización en la nube"
+            title="Sincronización en la nube (Supabase)"
+            className="btn-secondary relative flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full"
+          >
+            <Cloud className="h-4 w-4" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="absolute top-2 right-2 h-2 w-2 rounded-full ring-2 ring-[var(--bg)]"
+              style={{ backgroundColor: cloudDotColor }}
+            />
+          </button>
 
           <button
             type="button"

@@ -24,7 +24,7 @@ function createId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function sanitizeLoadedState(raw: unknown): FinanceState {
+export function sanitizeLoadedState(raw: unknown): FinanceState {
   const fallback = createInitialState();
   if (!raw || typeof raw !== 'object') return fallback;
   const candidate = raw as Partial<FinanceState>;
@@ -97,6 +97,25 @@ function loadInitialState(): FinanceState {
 
 export function useFinanceStore() {
   const [state, setState] = useState<FinanceState>(loadInitialState);
+  const [localRevision, setLocalRevision] = useState(0);
+
+  const mutateState = useCallback(
+    (updater: (prev: FinanceState) => FinanceState) => {
+      setState((prev) => ({
+        ...updater(prev),
+        updatedAtISO: new Date().toISOString(),
+      }));
+      setLocalRevision((r) => r + 1);
+    },
+    []
+  );
+
+  const replaceStateFromCloud = useCallback((incoming: FinanceState) => {
+    setState((prev) => ({
+      ...sanitizeLoadedState(incoming),
+      theme: prev.theme,
+    }));
+  }, []);
 
   useEffect(() => {
     try {
@@ -133,7 +152,7 @@ export function useFinanceStore() {
       totalWeeks?: number;
       currentWeekIndex?: number;
     }) => {
-      setState((prev) => {
+      mutateState((prev) => {
         const nextTotalWeeks =
           patch.totalWeeks !== undefined
             ? Math.max(1, Math.min(12, Math.round(patch.totalWeeks)))
@@ -159,33 +178,36 @@ export function useFinanceStore() {
         };
       });
     },
-    []
+    [mutateState]
   );
 
-  const updateCard = useCallback((cardId: CardId, patch: Partial<CardConfig>) => {
-    setState((prev) => ({
-      ...prev,
-      cards: {
-        ...prev.cards,
-        [cardId]: {
-          ...prev.cards[cardId],
-          ...patch,
-          cutoffDay:
-            patch.cutoffDay !== undefined
-              ? Math.min(31, Math.max(1, Math.round(patch.cutoffDay)))
-              : prev.cards[cardId].cutoffDay,
-          paymentDay:
-            patch.paymentDay !== undefined
-              ? Math.min(31, Math.max(1, Math.round(patch.paymentDay)))
-              : prev.cards[cardId].paymentDay,
+  const updateCard = useCallback(
+    (cardId: CardId, patch: Partial<CardConfig>) => {
+      mutateState((prev) => ({
+        ...prev,
+        cards: {
+          ...prev.cards,
+          [cardId]: {
+            ...prev.cards[cardId],
+            ...patch,
+            cutoffDay:
+              patch.cutoffDay !== undefined
+                ? Math.min(31, Math.max(1, Math.round(patch.cutoffDay)))
+                : prev.cards[cardId].cutoffDay,
+            paymentDay:
+              patch.paymentDay !== undefined
+                ? Math.min(31, Math.max(1, Math.round(patch.paymentDay)))
+                : prev.cards[cardId].paymentDay,
+          },
         },
-      },
-    }));
-  }, []);
+      }));
+    },
+    [mutateState]
+  );
 
   const recordWeekSaving = useCallback(
     (weekIndex: number, amount: number, status: WeekStatus) => {
-      setState((prev) => {
+      mutateState((prev) => {
         const safeAmount = status === 'skipped' ? 0 : Math.max(0, amount);
         const weeks = prev.weeks.map((w) =>
           w.index === weekIndex
@@ -197,7 +219,6 @@ export function useFinanceStore() {
               }
             : w
         );
-        // Si marcó la semana actual como saved o skipped, sugerimos avanzar si existe siguiente pendiente
         let nextCurrent = prev.currentWeekIndex;
         if (
           weekIndex === prev.currentWeekIndex &&
@@ -213,20 +234,22 @@ export function useFinanceStore() {
         };
       });
     },
-    []
+    [mutateState]
   );
 
-  const setCurrentWeekIndex = useCallback((weekIndex: number) => {
-    setState((prev) => ({
-      ...prev,
-      currentWeekIndex: Math.min(Math.max(0, weekIndex), prev.totalWeeks - 1),
-    }));
-  }, []);
+  const setCurrentWeekIndex = useCallback(
+    (weekIndex: number) => {
+      mutateState((prev) => ({
+        ...prev,
+        currentWeekIndex: Math.min(Math.max(0, weekIndex), prev.totalWeeks - 1),
+      }));
+    },
+    [mutateState]
+  );
 
-  // Suscripciones
   const toggleSubscriptionDiscount = useCallback(
     (enabled?: boolean, amount?: number, label?: string) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         subscriptionDiscount: {
           enabled:
@@ -239,122 +262,136 @@ export function useFinanceStore() {
         },
       }));
     },
-    []
+    [mutateState]
   );
 
   const addSubscription = useCallback(
     (sub: Omit<Subscription, 'id'>) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         subscriptions: [...prev.subscriptions, { ...sub, id: createId('sub') }],
       }));
     },
-    []
+    [mutateState]
   );
 
   const updateSubscription = useCallback(
     (id: string, patch: Partial<Subscription>) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         subscriptions: prev.subscriptions.map((s) =>
           s.id === id ? { ...s, ...patch } : s
         ),
       }));
     },
-    []
+    [mutateState]
   );
 
-  const deleteSubscription = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      subscriptions: prev.subscriptions.filter((s) => s.id !== id),
-    }));
-  }, []);
+  const deleteSubscription = useCallback(
+    (id: string) => {
+      mutateState((prev) => ({
+        ...prev,
+        subscriptions: prev.subscriptions.filter((s) => s.id !== id),
+      }));
+    },
+    [mutateState]
+  );
 
-  // MSI / Compras a meses
-  const addInstallment = useCallback((item: Omit<Installment, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      installments: [...prev.installments, { ...item, id: createId('msi') }],
-    }));
-  }, []);
+  const addInstallment = useCallback(
+    (item: Omit<Installment, 'id'>) => {
+      mutateState((prev) => ({
+        ...prev,
+        installments: [...prev.installments, { ...item, id: createId('msi') }],
+      }));
+    },
+    [mutateState]
+  );
 
   const updateInstallment = useCallback(
     (id: string, patch: Partial<Installment>) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         installments: prev.installments.map((m) =>
           m.id === id ? { ...m, ...patch } : m
         ),
       }));
     },
-    []
+    [mutateState]
   );
 
-  const advanceInstallment = useCallback((id: string, delta: 1 | -1) => {
-    setState((prev) => ({
-      ...prev,
-      installments: prev.installments.flatMap((m) => {
-        if (m.id !== id) return [m];
-        if (delta === 1) {
-          if (m.currentPayment >= m.totalPayments) {
-            // Al liquidar el último pago, desaparece de compras activas
-            return [];
+  const advanceInstallment = useCallback(
+    (id: string, delta: 1 | -1) => {
+      mutateState((prev) => ({
+        ...prev,
+        installments: prev.installments.flatMap((m) => {
+          if (m.id !== id) return [m];
+          if (delta === 1) {
+            if (m.currentPayment >= m.totalPayments) {
+              return [];
+            }
+            return [{ ...m, currentPayment: m.currentPayment + 1, active: true }];
           }
-          return [{ ...m, currentPayment: m.currentPayment + 1, active: true }];
-        }
-        return [
-          {
-            ...m,
-            currentPayment: Math.max(1, m.currentPayment - 1),
-            active: true,
-          },
-        ];
-      }),
-    }));
-  }, []);
+          return [
+            {
+              ...m,
+              currentPayment: Math.max(1, m.currentPayment - 1),
+              active: true,
+            },
+          ];
+        }),
+      }));
+    },
+    [mutateState]
+  );
 
-  const deleteInstallment = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      installments: prev.installments.filter((m) => m.id !== id),
-    }));
-  }, []);
+  const deleteInstallment = useCallback(
+    (id: string) => {
+      mutateState((prev) => ({
+        ...prev,
+        installments: prev.installments.filter((m) => m.id !== id),
+      }));
+    },
+    [mutateState]
+  );
 
-  // Compras del mes
-  const addMonthlyPurchase = useCallback((item: Omit<MonthlyPurchase, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      monthlyPurchases: [
-        ...prev.monthlyPurchases,
-        { ...item, id: createId('purchase') },
-      ],
-    }));
-  }, []);
+  const addMonthlyPurchase = useCallback(
+    (item: Omit<MonthlyPurchase, 'id'>) => {
+      mutateState((prev) => ({
+        ...prev,
+        monthlyPurchases: [
+          ...prev.monthlyPurchases,
+          { ...item, id: createId('purchase') },
+        ],
+      }));
+    },
+    [mutateState]
+  );
 
   const updateMonthlyPurchase = useCallback(
     (id: string, patch: Partial<MonthlyPurchase>) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         monthlyPurchases: prev.monthlyPurchases.map((p) =>
           p.id === id ? { ...p, ...patch } : p
         ),
       }));
     },
-    []
+    [mutateState]
   );
 
-  const deleteMonthlyPurchase = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      monthlyPurchases: prev.monthlyPurchases.filter((p) => p.id !== id),
-    }));
-  }, []);
+  const deleteMonthlyPurchase = useCallback(
+    (id: string) => {
+      mutateState((prev) => ({
+        ...prev,
+        monthlyPurchases: prev.monthlyPurchases.filter((p) => p.id !== id),
+      }));
+    },
+    [mutateState]
+  );
 
-  // Guardadito
   const updateGuardadito = useCallback(
     (patch: Partial<FinanceState['guardadito']>) => {
-      setState((prev) => ({
+      mutateState((prev) => ({
         ...prev,
         guardadito: {
           ...prev.guardadito,
@@ -366,40 +403,49 @@ export function useFinanceStore() {
         },
       }));
     },
-    []
+    [mutateState]
   );
 
-  // Ajustes (ingresos/gastos extra)
-  const addAdjustment = useCallback((adj: Omit<Adjustment, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      adjustments: [{ ...adj, id: createId('adj') }, ...prev.adjustments],
-    }));
-  }, []);
+  const addAdjustment = useCallback(
+    (adj: Omit<Adjustment, 'id'>) => {
+      mutateState((prev) => ({
+        ...prev,
+        adjustments: [{ ...adj, id: createId('adj') }, ...prev.adjustments],
+      }));
+    },
+    [mutateState]
+  );
 
-  const deleteAdjustment = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      adjustments: prev.adjustments.filter((a) => a.id !== id),
-    }));
-  }, []);
+  const deleteAdjustment = useCallback(
+    (id: string) => {
+      mutateState((prev) => ({
+        ...prev,
+        adjustments: prev.adjustments.filter((a) => a.id !== id),
+      }));
+    },
+    [mutateState]
+  );
 
-  // Efectivo (aislado de deudas)
-  const addCashExpense = useCallback((expense: Omit<CashExpense, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      cashExpenses: [{ ...expense, id: createId('cash') }, ...prev.cashExpenses],
-    }));
-  }, []);
+  const addCashExpense = useCallback(
+    (expense: Omit<CashExpense, 'id'>) => {
+      mutateState((prev) => ({
+        ...prev,
+        cashExpenses: [{ ...expense, id: createId('cash') }, ...prev.cashExpenses],
+      }));
+    },
+    [mutateState]
+  );
 
-  const deleteCashExpense = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      cashExpenses: prev.cashExpenses.filter((e) => e.id !== id),
-    }));
-  }, []);
+  const deleteCashExpense = useCallback(
+    (id: string) => {
+      mutateState((prev) => ({
+        ...prev,
+        cashExpenses: prev.cashExpenses.filter((e) => e.id !== id),
+      }));
+    },
+    [mutateState]
+  );
 
-  // Cierre de ciclo
   const closeCycleAndAdvance = useCallback(
     (options: {
       nextCycleLabel: string;
@@ -409,41 +455,45 @@ export function useFinanceStore() {
       clearMonthlyPurchases?: boolean;
     }) => {
       let resultArchive = null;
-      setState((prev) => {
+      mutateState((prev) => {
         const { nextState, archive } = rolloverCycleState(prev, options);
         resultArchive = archive;
         return nextState;
       });
       return resultArchive;
     },
-    []
+    [mutateState]
   );
 
-  // Respaldo y reset
   const exportJSON = useCallback(() => {
     return JSON.stringify(state, null, 2);
   }, [state]);
 
-  const importJSON = useCallback((rawText: string): { ok: boolean; error?: string } => {
-    try {
-      const parsed = JSON.parse(rawText);
-      if (!parsed || typeof parsed !== 'object' || !parsed.cards || !parsed.subscriptions) {
-        return { ok: false, error: 'El archivo no tiene el formato válido de AxoPay.' };
+  const importJSON = useCallback(
+    (rawText: string): { ok: boolean; error?: string } => {
+      try {
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== 'object' || !parsed.cards || !parsed.subscriptions) {
+          return { ok: false, error: 'El archivo no tiene el formato válido de AxoPay.' };
+        }
+        mutateState(() => sanitizeLoadedState(parsed));
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'No se pudo leer el archivo JSON.' };
       }
-      setState(sanitizeLoadedState(parsed));
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'No se pudo leer el archivo JSON.' };
-    }
-  }, []);
+    },
+    [mutateState]
+  );
 
   const resetToSeed = useCallback(() => {
-    setState(createInitialState());
-  }, []);
+    mutateState(() => createInitialState());
+  }, [mutateState]);
 
   return {
     state,
     summary,
+    localRevision,
+    replaceStateFromCloud,
     toggleTheme,
     updateCycleSettings,
     updateCard,

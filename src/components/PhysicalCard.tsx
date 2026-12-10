@@ -69,10 +69,21 @@ export function PhysicalCard({ card, total }: PhysicalCardProps) {
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    const x = px * 100;
+    const y = py * 100;
+    const rotY = (px - 0.5) * 7;
+    const rotX = (0.5 - py) * 7;
     e.currentTarget.style.setProperty('--mx', `${x.toFixed(1)}%`);
     e.currentTarget.style.setProperty('--my', `${y.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--rx', `${rotX.toFixed(2)}deg`);
+    e.currentTarget.style.setProperty('--ry', `${rotY.toFixed(2)}deg`);
+  };
+
+  const handleMouseLeave = (e: MouseEvent<HTMLDivElement>) => {
+    e.currentTarget.style.setProperty('--rx', '0deg');
+    e.currentTarget.style.setProperty('--ry', '0deg');
   };
 
   const bgGradient = isBbva
@@ -85,6 +96,7 @@ export function PhysicalCard({ card, total }: PhysicalCardProps) {
   return (
     <div
       onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       className="physical-card flex aspect-[1.586/1] w-full max-w-[348px] flex-col justify-between rounded-[20px] p-5 text-white shadow-lg sm:p-6"
       style={{
         background: bgGradient,

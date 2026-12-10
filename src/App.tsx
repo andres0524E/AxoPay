@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarCheck2, CheckCircle2, Plus, X } from 'lucide-react';
+import { CalendarCheck2, CheckCircle2, Cloud, Plus, X } from 'lucide-react';
 import { CASH_CATEGORIES } from './data/seed';
 import type { CashCategory } from './types/finance';
 import { formatMXN, getTodayISO } from './utils/dates';
 import { useFinanceStore } from './hooks/useFinanceStore';
+import { useCloudSync } from './hooks/useCloudSync';
 import { Header, type ActiveTab } from './components/Header';
 import { MobileNav } from './components/MobileNav';
 import { WeeklyPulseHero } from './components/WeeklyPulseHero';
@@ -14,6 +15,8 @@ import { CashTrackerView } from './components/CashTrackerView';
 import { SettingsModal } from './components/SettingsModal';
 import { CardExpenseModal, type CardExpenseMode } from './components/CardExpenseModal';
 import { PayCardsPreviewModal } from './components/PayCardsPreviewModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
+import { CelebrationBurst } from './components/CelebrationBurst';
 import { Modal } from './components/Modal';
 
 export default function App() {
@@ -22,12 +25,14 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('pulso');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [quickCashOpen, setQuickCashOpen] = useState(false);
   const [cardExpenseOpen, setCardExpenseOpen] = useState(false);
   const [cardExpenseMode, setCardExpenseMode] = useState<CardExpenseMode>('single');
   const [payCardsOpen, setPayCardsOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [celebrationKey, setCelebrationKey] = useState(0);
 
   const [quickCashAmount, setQuickCashAmount] = useState('');
   const [quickCashConcept, setQuickCashConcept] = useState('');
@@ -36,6 +41,17 @@ export default function App() {
   const notify = useCallback((message: string) => {
     setToast(message);
   }, []);
+
+  const triggerCelebration = useCallback(() => {
+    setCelebrationKey((k) => k + 1);
+  }, []);
+
+  const cloudSync = useCloudSync({
+    state: store.state,
+    localRevision: store.localRevision,
+    replaceStateFromCloud: store.replaceStateFromCloud,
+    onNotify: notify,
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -55,6 +71,7 @@ export default function App() {
       if (
         e.key.toLowerCase() === 'e' &&
         !settingsOpen &&
+        !cloudSyncOpen &&
         !quickCashOpen &&
         !cardExpenseOpen &&
         !payCardsOpen
@@ -65,7 +82,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, quickCashOpen, cardExpenseOpen, payCardsOpen]);
+  }, [settingsOpen, cloudSyncOpen, quickCashOpen, cardExpenseOpen, payCardsOpen]);
 
   const openCardExpense = useCallback((mode: CardExpenseMode = 'single') => {
     setCardExpenseMode(mode);
@@ -105,13 +122,33 @@ export default function App() {
         currentWeekNumber={state.currentWeekIndex + 1}
         totalWeeks={state.totalWeeks}
         theme={state.theme}
+        cloudStatus={cloudSync.status}
         onToggleTheme={store.toggleTheme}
         onOpenQuickCash={() => setQuickCashOpen(true)}
         onOpenCardExpense={() => openCardExpense('single')}
+        onOpenCloudSync={() => setCloudSyncOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="mx-auto mt-8 max-w-5xl px-4 sm:mt-10 sm:px-6">
+        {cloudSync.status === 'conflict' && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--signal-msi)]/45 bg-[var(--signal-msi-soft)] px-4 py-3 text-xs">
+            <div className="flex items-center gap-2.5 text-[var(--ink)]">
+              <Cloud className="h-4 w-4 shrink-0 text-[var(--signal-msi)]" aria-hidden="true" />
+              <span>
+                Tienes datos distintos en este dispositivo y en tu cuenta en la nube. Elige cuál conservar.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCloudSyncOpen(true)}
+              className="btn-primary min-h-[34px] rounded-full px-3.5 text-xs font-medium"
+            >
+              Resolver ahora
+            </button>
+          </div>
+        )}
+
         {showNewMonthReminder && (
           <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--signal-charge)]/40 bg-[var(--signal-charge-soft)] px-4 py-3 text-xs">
             <div className="flex items-center gap-2.5 text-[var(--ink)]">
@@ -165,6 +202,7 @@ export default function App() {
                   );
                 }}
                 onGoToDebts={() => setActiveTab('deudas')}
+                onCelebrate={triggerCelebration}
                 onNotify={notify}
               />
               <CardsOverview
@@ -226,7 +264,31 @@ export default function App() {
         open={payCardsOpen}
         onClose={() => setPayCardsOpen(false)}
         state={state}
-        onConfirmCloseCycle={store.closeCycleAndAdvance}
+        onConfirmCloseCycle={(options) => {
+          store.closeCycleAndAdvance(options);
+          triggerCelebration();
+        }}
+        onNotify={notify}
+      />
+
+      <CloudSyncModal
+        open={cloudSyncOpen}
+        onClose={() => setCloudSyncOpen(false)}
+        config={cloudSync.config}
+        userEmail={cloudSync.user?.email}
+        status={cloudSync.status}
+        errorMessage={cloudSync.errorMessage}
+        lastSyncedAt={cloudSync.lastSyncedAt}
+        localState={state}
+        conflictCloudState={cloudSync.conflictCloudState}
+        onConfigure={cloudSync.configureSupabase}
+        onDisconnectConfig={cloudSync.disconnectConfig}
+        onSignIn={cloudSync.signIn}
+        onSignUp={cloudSync.signUp}
+        onSignOut={cloudSync.signOut}
+        onResolveConflict={cloudSync.resolveConflict}
+        onSyncNow={cloudSync.syncNow}
+        onForcePull={cloudSync.forcePullFromCloud}
         onNotify={notify}
       />
 
@@ -306,6 +368,8 @@ export default function App() {
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           state={state}
+          cloudUserEmail={cloudSync.user?.email}
+          onOpenCloudSync={() => setCloudSyncOpen(true)}
           onUpdateCycleSettings={store.updateCycleSettings}
           onUpdateCard={store.updateCard}
           onExportJSON={store.exportJSON}
@@ -314,6 +378,8 @@ export default function App() {
           onNotify={notify}
         />
       )}
+
+      <CelebrationBurst triggerKey={celebrationKey} />
 
       {toast && (
         <div

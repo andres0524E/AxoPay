@@ -20,6 +20,7 @@ interface WeeklyPulseHeroProps {
   onToggleDiscount: () => void;
   onToggleGuardadito: () => void;
   onGoToDebts: () => void;
+  onCelebrate?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -31,6 +32,7 @@ export function WeeklyPulseHero({
   onToggleDiscount,
   onToggleGuardadito,
   onGoToDebts,
+  onCelebrate,
   onNotify,
 }: WeeklyPulseHeroProps) {
   const [editingWeek, setEditingWeek] = useState<WeekRecord | null>(null);
@@ -77,6 +79,7 @@ export function WeeklyPulseHero({
   const handleQuickMarkCurrent = () => {
     const target = Math.max(0, Math.round(summary.weeklyTarget * 100) / 100);
     onRecordWeek(currentWeek.index, target, 'saved');
+    onCelebrate?.();
     onNotify(`Apartado de ${currentWeek.label} registrado (${formatMXN(target)})`);
   };
 
@@ -270,7 +273,8 @@ export function WeeklyPulseHero({
                 key={week.index}
                 type="button"
                 onClick={() => openWeekModal(week)}
-                className={`group relative flex min-h-[82px] flex-col justify-between p-3.5 text-left transition-colors hover:bg-[var(--bg-hover)] ${
+                style={{ animationDelay: `${week.index * 35}ms` }}
+                className={`stagger-in group relative flex min-h-[82px] flex-col justify-between p-3.5 text-left transition-colors hover:bg-[var(--bg-hover)] ${
                   week.status === 'skipped' ? 'opacity-45' : ''
                 }`}
               >

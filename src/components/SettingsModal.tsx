@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Download, History, RotateCcw, Upload } from 'lucide-react';
+import { Cloud, Download, History, RotateCcw, Upload } from 'lucide-react';
 import type { CardConfig, CardId, FinanceState } from '../types/finance';
 import { formatMXN, formatShortDate } from '../utils/dates';
 import { BbvaLogo, NuLogo } from './BrandLogos';
@@ -9,6 +9,8 @@ interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   state: FinanceState;
+  cloudUserEmail?: string;
+  onOpenCloudSync: () => void;
   onUpdateCycleSettings: (patch: {
     cycleLabel?: string;
     weeklyIncome?: number;
@@ -26,6 +28,8 @@ export function SettingsModal({
   open,
   onClose,
   state,
+  cloudUserEmail,
+  onOpenCloudSync,
   onUpdateCycleSettings,
   onUpdateCard,
   onExportJSON,
@@ -249,8 +253,33 @@ export function SettingsModal({
           </button>
         </form>
 
+        {/* Base de datos en la nube (Supabase) */}
+        <div className="hairline-t space-y-2.5 pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-medium">Sincronización en la nube</h3>
+              <p className="text-xs text-[var(--ink-2)]">
+                {cloudUserEmail
+                  ? `Conectado como ${cloudUserEmail}`
+                  : 'Conecta Supabase para sincronizar tu iPhone y PC en tiempo real.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCloudSync();
+              }}
+              className="btn-secondary flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium"
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{cloudUserEmail ? 'Gestionar' : 'Conectar'}</span>
+            </button>
+          </div>
+        </div>
+
         {/* Respaldo JSON */}
-        <div className="space-y-3">
+        <div className="hairline-t space-y-3 pt-4">
           <h3 className="text-sm font-medium">Respaldo portátil (JSON)</h3>
           <p className="text-xs text-[var(--ink-2)]">
             Tus datos viven en este navegador. Exporta un JSON para respaldar o pasarlos a otro dispositivo.

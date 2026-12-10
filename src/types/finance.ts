@@ -8,6 +8,9 @@ export type ServiceBrand =
   | 'icloud'
   | 'steam'
   | 'prime'
+  | 'amazon'
+  | 'mercadolibre'
+  | 'shopping'
   | 'none';
 
 export interface CardConfig {
@@ -110,6 +113,7 @@ export interface FinanceState {
   theme: 'light' | 'dark';
   cycleLabel: string;
   lastClosedMonthKey?: string;
+  updatedAtISO?: string;
   weeklyIncome: number; // 1300 por defecto
   totalWeeks: number; // 5 por defecto
   currentWeekIndex: number; // 0..totalWeeks-1
