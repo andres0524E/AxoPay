@@ -86,14 +86,13 @@ export function Header({
       <div className="mx-auto flex max-w-5xl min-w-0 items-center justify-between gap-2 px-4 py-3 sm:px-6">
         {/* Marca arquitectónica minimalista */}
         <div className="flex min-w-0 flex-1 items-center gap-3 md:flex-initial">
-          <div
-            aria-hidden="true"
-            className="flex h-8 w-8 shrink-0 items-center justify-center gap-[2.5px] rounded-lg border border-[var(--line-strong)] bg-[var(--bg-elevated)]"
-          >
-            <span className="h-3.5 w-[2px] rounded-full bg-[var(--ink)]" />
-            <span className="h-2.5 w-[2px] rounded-full bg-[var(--signal-charge)]" />
-            <span className="h-4 w-[2px] rounded-full bg-[var(--ink)]" />
-          </div>
+          <img
+            src="./axopay-logo.png"
+            alt="AxoPay"
+            width={36}
+            height={36}
+            className="h-9 w-9 shrink-0 rounded-xl border border-[var(--line-strong)] object-cover shadow-sm"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="font-display text-base font-semibold tracking-tight text-[var(--ink)]">

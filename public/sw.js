@@ -1,4 +1,4 @@
-const CACHE_NAME = 'axopay-v3';
+const CACHE_NAME = 'axopay-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -6,7 +6,13 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png'])
+        cache.addAll([
+          './',
+          './index.html',
+          './manifest.webmanifest',
+          './apple-touch-icon.png',
+          './axopay-logo.png',
+        ])
       )
       .catch(() => {})
   );
