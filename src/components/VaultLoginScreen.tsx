@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyRound, Lock, LogOut, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
+import { KeyRound, LogOut, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
 import type { CloudSyncStatus } from '../hooks/useCloudSync';
 
 interface VaultLoginScreenProps {
@@ -72,15 +72,23 @@ export function VaultLoginScreen({
 
       <div className="animate-modal-enter w-full max-w-sm space-y-8">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] shadow-lg">
-            {isSetupRequired ? (
+          {isSetupRequired ? (
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] shadow-lg">
               <ShieldAlert className="h-6 w-6 text-[var(--signal-msi)]" />
-            ) : isMfaRequired ? (
+            </div>
+          ) : isMfaRequired ? (
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] shadow-lg">
               <KeyRound className="h-6 w-6 text-[var(--signal-charge)]" />
-            ) : (
-              <Lock className="h-6 w-6 text-[var(--signal-charge)]" />
-            )}
-          </div>
+            </div>
+          ) : (
+            <img
+              src="./axopay-logo.png"
+              alt="AxoPay"
+              width={64}
+              height={64}
+              className="h-16 w-16 rounded-2xl border border-[var(--line-strong)] object-cover shadow-lg"
+            />
+          )}
           <h1 className="font-display mt-4 text-2xl font-semibold tracking-tight">
             AxoPay
           </h1>
