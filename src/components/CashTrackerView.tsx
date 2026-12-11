@@ -84,7 +84,9 @@ export function CashTrackerView({
           100,
           Math.round((summary.thisWeekCashSpent / summary.thisWeekFreeBeforeCash) * 100)
         )
-      : 0;
+      : summary.thisWeekCashSpent > 0
+        ? 100
+        : 0;
 
   return (
     <div className="space-y-10">
@@ -235,14 +237,14 @@ export function CashTrackerView({
             </div>
             <div className="flex justify-between font-mono-num text-[11px] text-[var(--ink-2)]">
               <span>Semana: {formatMXN(summary.thisWeekCashSpent)}</span>
-              <span>Ciclo: {formatMXN(summary.totalCashSpentCycle)}</span>
+              <span>Total mes: {formatMXN(summary.totalCashSpentCycle)}</span>
             </div>
           </div>
 
           <div className="space-y-3">
             {summary.cashByCategory.length === 0 ? (
               <p className="py-4 text-center text-xs text-[var(--ink-3)]">
-                Aún no hay gastos en efectivo en este ciclo.
+                Aún no hay gastos en efectivo este mes.
               </p>
             ) : showTableView ? (
               <table className="w-full text-left text-xs">
@@ -302,7 +304,7 @@ export function CashTrackerView({
                   : 'border-[var(--line)] text-[var(--ink-2)]'
               }`}
             >
-              Todo el ciclo
+              Todo el mes
             </button>
             {state.weeks.map((w) => (
               <button
@@ -332,12 +334,12 @@ export function CashTrackerView({
               return (
                 <div
                   key={exp.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  className="flex items-center justify-between gap-2.5 py-3"
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon className="h-4 w-4 text-[var(--ink-2)]" aria-hidden="true" />
-                    <div>
-                      <div className="font-medium">{exp.concept}</div>
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0 text-[var(--ink-2)]" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{exp.concept}</div>
                       <div className="font-mono-num text-xs text-[var(--ink-2)]">
                         {exp.category} · Sem {exp.weekIndex + 1} ·{' '}
                         {formatShortDate(exp.dateISO)}
@@ -345,15 +347,15 @@ export function CashTrackerView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono-num text-sm font-medium">
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="money-sensitive whitespace-nowrap font-mono-num text-sm font-medium tabular-nums">
                       {formatMXN(exp.amount)}
                     </span>
                     <button
                       type="button"
                       onClick={() => setPendingDelete(exp)}
                       aria-label={`Eliminar gasto ${exp.concept}`}
-                      className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-[var(--signal-alert)]"
+                      className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--signal-alert)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

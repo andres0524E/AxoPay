@@ -1,4 +1,5 @@
 import type { CashCategory, FinanceState, WeekRecord } from '../types/finance';
+import { getCurrentMonthRangeLabel } from '../utils/cycle';
 
 export const CASH_CATEGORIES: CashCategory[] = [
   'Comida',
@@ -30,7 +31,7 @@ export function createInitialState(): FinanceState {
   return {
     version: 2,
     theme: 'dark',
-    cycleLabel: 'Ciclo Mensual',
+    cycleLabel: getCurrentMonthRangeLabel(),
     weeklyIncome: 0,
     totalWeeks: 4,
     currentWeekIndex: 0,

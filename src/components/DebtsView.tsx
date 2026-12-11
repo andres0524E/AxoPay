@@ -214,10 +214,14 @@ export function DebtsView({
 
   const submitSub = (e: React.FormEvent) => {
     e.preventDefault();
-    const days = subForm.chargeDaysText
-      .split(',')
-      .map((s) => parseInt(s.trim(), 10))
-      .filter((n) => !Number.isNaN(n) && n >= 1 && n <= 31);
+    const days = Array.from(
+      new Set(
+        subForm.chargeDaysText
+          .split(',')
+          .map((s) => parseInt(s.trim(), 10))
+          .filter((n) => !Number.isNaN(n) && n >= 1 && n <= 31)
+      )
+    ).sort((a, b) => a - b);
     const payload = {
       name: subForm.name.trim(),
       amount: Math.max(0, parseFloat(subForm.amount) || 0),
@@ -318,6 +322,7 @@ export function DebtsView({
       amount,
       kind: adjForm.kind,
       card: adjForm.kind === 'expense_debt' ? adjForm.card : undefined,
+      weekIndex: adjForm.kind === 'income_free' ? state.currentWeekIndex : undefined,
       dateISO: getTodayISO(),
       note: adjForm.note.trim() || undefined,
     });
@@ -335,7 +340,7 @@ export function DebtsView({
             Libro de compromisos
           </span>
           <h1 className="font-display mt-1 text-3xl font-semibold tracking-tight">
-            Deudas del ciclo
+            Deudas del mes
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-2)]">
             Suscripciones, mensualidades MSI, compras puntuales, guardadito y ajustes.
@@ -439,32 +444,38 @@ export function DebtsView({
           {state.subscriptions.map((sub) => (
             <div
               key={sub.id}
-              className={`flex flex-wrap items-center justify-between gap-3 py-3 transition-opacity ${
+              className={`flex items-center justify-between gap-2.5 py-3 transition-opacity ${
                 !sub.active ? 'opacity-40' : ''
               }`}
             >
-              <div className="flex min-w-0 flex-wrap items-center gap-3">
-                <span className="w-16 shrink-0 font-mono-num text-xs font-medium text-[var(--signal-charge)]">
-                  {sub.chargeDays.length > 0
-                    ? `Día ${sub.chargeDays.join('·')}`
-                    : 'Sin día'}
-                </span>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <ServiceBrandIcon brand={sub.brand} name={sub.name} />
-                <span className="font-medium text-[var(--ink)]">{sub.name}</span>
-                <CardBrandBadge card={sub.card} />
-                {sub.note && (
-                  <span className="text-xs text-[var(--ink-3)]">· {sub.note}</span>
-                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="font-medium text-[var(--ink)]">{sub.name}</span>
+                    <CardBrandBadge card={sub.card} />
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px]">
+                    <span className="font-mono-num font-medium text-[var(--signal-charge)]">
+                      {sub.chargeDays.length > 0
+                        ? `Día ${sub.chargeDays.join('·')}`
+                        : 'Sin día'}
+                    </span>
+                    {sub.note && (
+                      <span className="truncate text-[var(--ink-3)]">· {sub.note}</span>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="mr-1 font-mono-num text-sm font-medium">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <span className="money-sensitive whitespace-nowrap font-mono-num text-sm font-medium tabular-nums">
                   {formatMXN(sub.amount)}
                 </span>
                 <button
                   type="button"
                   onClick={() => onUpdateSub(sub.id, { active: !sub.active })}
-                  className="btn-secondary min-h-[36px] rounded-full px-3 text-xs text-[var(--ink-2)]"
+                  className="btn-secondary min-h-[36px] shrink-0 rounded-full px-2.5 text-[11px] text-[var(--ink-2)] sm:px-3 sm:text-xs"
                 >
                   {sub.active ? 'Pausar' : 'Activar'}
                 </button>
@@ -472,7 +483,7 @@ export function DebtsView({
                   type="button"
                   onClick={() => openEditSub(sub)}
                   aria-label={`Editar ${sub.name}`}
-                  className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full"
+                  className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -487,7 +498,7 @@ export function DebtsView({
                     })
                   }
                   aria-label={`Eliminar ${sub.name}`}
-                  className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-[var(--signal-alert)]"
+                  className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--signal-alert)]"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -505,7 +516,7 @@ export function DebtsView({
               Compras a meses (MSI)
             </h2>
             <p className="text-xs text-[var(--ink-2)]">
-              Cada barra vertical representa una mensualidad; al cerrar ciclo avanzan en automático.
+              Cada barra vertical representa una mensualidad; al pagar tus tarjetas avanzan en automático.
             </p>
           </div>
 
@@ -662,7 +673,7 @@ export function DebtsView({
           <div className="hairline-t divide-fade">
             {state.monthlyPurchases.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--ink-3)]">
-                Sin compras puntuales en este ciclo.
+                Sin compras puntuales este mes.
               </p>
             ) : (
               state.monthlyPurchases.map((p) => {
@@ -670,30 +681,30 @@ export function DebtsView({
                 return (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3.5"
+                    className="flex items-center justify-between gap-2.5 py-3.5"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         <ServiceBrandIcon brand={p.brand} name={p.name} size="sm" />
                         <span className="font-medium">{p.name}</span>
                         <CardBrandBadge card={p.card} />
                       </div>
-                      <p className="font-mono-num text-xs text-[var(--ink-2)]">
+                      <p className="font-mono-num text-[11px] leading-snug text-[var(--ink-2)]">
                         {formatMXN(p.grossAmount)}
                         {p.creditAmount > 0 && ` − ${formatMXN(p.creditAmount)}`} ·{' '}
                         {formatShortDate(p.dateISO)}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="mr-1 font-mono-num text-sm font-semibold">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      <span className="money-sensitive whitespace-nowrap font-mono-num text-sm font-semibold tabular-nums">
                         {formatMXN(net)}
                       </span>
                       <button
                         type="button"
                         onClick={() => openEditPurchase(p)}
                         aria-label={`Editar ${p.name}`}
-                        className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full"
+                        className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -708,7 +719,7 @@ export function DebtsView({
                           })
                         }
                         aria-label={`Eliminar ${p.name}`}
-                        className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-[var(--signal-alert)]"
+                        className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--signal-alert)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -782,7 +793,7 @@ export function DebtsView({
           <div className="divide-fade">
             {state.adjustments.length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--ink-3)]">
-                Sin movimientos extra en este ciclo.
+                Sin movimientos extra este mes.
               </p>
             ) : (
               state.adjustments.map((adj) => {
@@ -799,10 +810,10 @@ export function DebtsView({
                 return (
                   <div
                     key={adj.id}
-                    className="flex items-center justify-between gap-2 py-3"
+                    className="flex items-center justify-between gap-2.5 py-3"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="truncate text-sm font-medium">{adj.title}</span>
                         <span className={`font-mono-num text-[11px] ${tone}`}>
                           {badgeText}
@@ -810,10 +821,11 @@ export function DebtsView({
                       </div>
                       <span className="font-mono-num text-xs text-[var(--ink-3)]">
                         {formatShortDate(adj.dateISO)}
+                        {adj.weekIndex !== undefined ? ` · Sem ${adj.weekIndex + 1}` : ''}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-sm font-medium">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      <span className="money-sensitive whitespace-nowrap font-mono-num text-sm font-medium tabular-nums">
                         {adj.kind === 'expense_debt' ? '+' : '−'}
                         {formatMXN(adj.amount)}
                       </span>
@@ -828,7 +840,7 @@ export function DebtsView({
                           })
                         }
                         aria-label={`Eliminar ${adj.title}`}
-                        className="btn-secondary flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-[var(--signal-alert)]"
+                        className="btn-secondary flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--signal-alert)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>

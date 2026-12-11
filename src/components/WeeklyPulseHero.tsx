@@ -8,6 +8,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { FinanceState, FinanceSummary, WeekRecord, WeekStatus } from '../types/finance';
+import { calculateFairTargetForWeek } from '../utils/calculations';
 import { formatMXN } from '../utils/dates';
 import { Modal } from './Modal';
 import { MoneyDisplay } from './MoneyDisplay';
@@ -41,7 +42,11 @@ export function WeeklyPulseHero({
   const currentWeek = state.weeks[state.currentWeekIndex] ?? state.weeks[0];
   const isFreeDeficit = summary.thisWeekRemainingFree < 0;
   const heroSaveDisplay =
-    currentWeek.status === 'saved' ? currentWeek.savedAmount : summary.weeklyTarget;
+    currentWeek.status === 'saved' || currentWeek.status === 'partial'
+      ? currentWeek.savedAmount
+      : currentWeek.status === 'skipped'
+        ? 0
+        : summary.weeklyTarget;
 
   const cashUsedPct =
     summary.thisWeekFreeBeforeCash > 0
@@ -49,13 +54,18 @@ export function WeeklyPulseHero({
           100,
           Math.round((summary.thisWeekCashSpent / summary.thisWeekFreeBeforeCash) * 100)
         )
-      : 0;
+      : summary.thisWeekCashSpent > 0
+        ? 100
+        : 0;
+
+  const fairTargetForEditingWeek = editingWeek
+    ? calculateFairTargetForWeek(state, summary, editingWeek.index)
+    : summary.weeklyTarget;
 
   const openWeekModal = (week: WeekRecord) => {
+    const fairTarget = calculateFairTargetForWeek(state, summary, week.index);
     const suggested =
-      week.savedAmount > 0
-        ? week.savedAmount
-        : Math.max(0, Math.round(summary.weeklyTarget * 100) / 100);
+      week.status === 'saved' ? week.savedAmount : Math.max(0, fairTarget);
     setCustomAmount(suggested.toFixed(2));
     setEditingWeek(week);
   };
@@ -64,7 +74,7 @@ export function WeeklyPulseHero({
     e.preventDefault();
     if (!editingWeek) return;
     const parsed = Math.max(0, parseFloat(customAmount) || 0);
-    const targetRef = summary.weeklyTarget > 0 ? summary.weeklyTarget : 0;
+    const targetRef = calculateFairTargetForWeek(state, summary, editingWeek.index);
     const status: WeekStatus =
       parsed === 0
         ? 'pending'
@@ -114,7 +124,15 @@ export function WeeklyPulseHero({
             <span className="text-sm text-[var(--ink-2)]">
               {currentWeek.status === 'saved'
                 ? `ya apartados en ${currentWeek.label}`
-                : 'meta semanal para tarjetas'}
+                : currentWeek.status === 'partial'
+                  ? `apartados en ${currentWeek.label}${
+                      summary.weeksRemaining > 0
+                        ? ` · siguiente sem: ${formatMXN(summary.weeklyTarget)}`
+                        : ''
+                    }`
+                  : currentWeek.status === 'skipped'
+                    ? `${currentWeek.label} saltada`
+                    : 'meta semanal para tarjetas'}
             </span>
           </div>
 
@@ -137,8 +155,14 @@ export function WeeklyPulseHero({
             {summary.weeksRemaining === 1 ? 'semana' : 'semanas'}.
           </p>
 
+          {summary.remainingDebtToSave > 0 && summary.weeksRemaining === 0 && (
+            <p className="text-xs font-medium text-[var(--signal-alert)]">
+              Faltan {formatMXN(summary.remainingDebtToSave)} por cubrir y no quedan semanas pendientes (ajusta una semana o suma semanas en Configuración).
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {currentWeek.status !== 'saved' ? (
+            {currentWeek.status === 'pending' ? (
               <button
                 type="button"
                 onClick={handleQuickMarkCurrent}
@@ -146,6 +170,15 @@ export function WeeklyPulseHero({
               >
                 <Check className="h-4 w-4" aria-hidden="true" />
                 Apartar {currentWeek.label}
+              </button>
+            ) : currentWeek.status === 'partial' ? (
+              <button
+                type="button"
+                onClick={() => openWeekModal(currentWeek)}
+                className="btn-primary flex min-h-[44px] items-center gap-2 rounded-full px-5 text-sm font-medium"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                Completar {currentWeek.label}
               </button>
             ) : (
               <button
@@ -210,7 +243,7 @@ export function WeeklyPulseHero({
 
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs text-[var(--ink-2)]">
-              Progreso del ciclo:{' '}
+              Progreso del mes:{' '}
               <strong className="font-mono-num text-[var(--ink)]">
                 {summary.progressPercent.toFixed(0)}%
               </strong>
@@ -474,7 +507,7 @@ export function WeeklyPulseHero({
               <p className="mt-1.5 text-xs text-[var(--ink-2)]">
                 Meta sugerida actual:{' '}
                 <span className="font-mono-num font-semibold text-[var(--ink)]">
-                  {formatMXN(summary.weeklyTarget)}
+                  {formatMXN(fairTargetForEditingWeek)}
                 </span>
               </p>
             </div>

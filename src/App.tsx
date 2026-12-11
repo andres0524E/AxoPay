@@ -3,6 +3,7 @@ import { CalendarCheck2, CheckCircle2, Cloud, Plus, X } from 'lucide-react';
 import { CASH_CATEGORIES } from './data/seed';
 import type { CashCategory } from './types/finance';
 import { formatMXN, getTodayISO } from './utils/dates';
+import { resolveDisplayPeriodLabel } from './utils/cycle';
 import { useFinanceStore } from './hooks/useFinanceStore';
 import { useCloudSync } from './hooks/useCloudSync';
 import { Header, type ActiveTab } from './components/Header';
@@ -167,6 +168,7 @@ export default function App() {
   }
 
   const currentMonthKey = getTodayISO().slice(0, 7);
+  const displayPeriodLabel = resolveDisplayPeriodLabel(state);
   const showNewMonthReminder =
     !bannerDismissed &&
     Boolean(state.lastClosedMonthKey) &&
@@ -177,7 +179,7 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        cycleLabel={state.cycleLabel}
+        periodLabel={displayPeriodLabel}
         currentWeekNumber={state.currentWeekIndex + 1}
         totalWeeks={state.totalWeeks}
         theme={state.theme}
@@ -325,6 +327,7 @@ export default function App() {
         open={payCardsOpen}
         onClose={() => setPayCardsOpen(false)}
         state={state}
+        currentPeriodLabel={displayPeriodLabel}
         onConfirmCloseCycle={(options) => {
           store.closeCycleAndAdvance(options);
           triggerCelebration();
@@ -428,6 +431,7 @@ export default function App() {
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           state={state}
+          periodLabel={displayPeriodLabel}
           theme={state.theme}
           cloudUserEmail={cloudSync.user?.email}
           onToggleTheme={store.toggleTheme}

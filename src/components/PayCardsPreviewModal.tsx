@@ -11,6 +11,7 @@ interface PayCardsPreviewModalProps {
   open: boolean;
   onClose: () => void;
   state: FinanceState;
+  currentPeriodLabel: string;
   onConfirmCloseCycle: (options: {
     nextCycleLabel: string;
     nextTotalWeeks?: number;
@@ -25,11 +26,12 @@ export function PayCardsPreviewModal({
   open,
   onClose,
   state,
+  currentPeriodLabel,
   onConfirmCloseCycle,
   onNotify,
 }: PayCardsPreviewModalProps) {
   const [nextCycleLabel, setNextCycleLabel] = useState(() =>
-    suggestNextCycleLabel(state.cycleLabel)
+    suggestNextCycleLabel(currentPeriodLabel)
   );
   const [nextTotalWeeks, setNextTotalWeeks] = useState(String(state.totalWeeks));
   const [clearMonthlyPurchases, setClearMonthlyPurchases] = useState(true);
@@ -38,12 +40,12 @@ export function PayCardsPreviewModal({
 
   useEffect(() => {
     if (!open) return;
-    setNextCycleLabel(suggestNextCycleLabel(state.cycleLabel));
+    setNextCycleLabel(suggestNextCycleLabel(currentPeriodLabel));
     setNextTotalWeeks(String(state.totalWeeks));
     setClearMonthlyPurchases(true);
     setResetGuardadito(true);
     setResetSubDiscount(true);
-  }, [open, state.cycleLabel, state.totalWeeks]);
+  }, [open, currentPeriodLabel, state.totalWeeks]);
 
   const preview = useMemo(
     () =>
@@ -181,11 +183,11 @@ export function PayCardsPreviewModal({
           )}
         </div>
 
-        {/* Configuración rápida del nuevo ciclo */}
+        {/* Configuración rápida del siguiente mes */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="pc-label" className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
-              Nombre del nuevo ciclo
+              Siguiente periodo
             </label>
             <input
               id="pc-label"
@@ -197,7 +199,7 @@ export function PayCardsPreviewModal({
           </div>
           <div>
             <label htmlFor="pc-weeks" className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
-              Semanas del nuevo ciclo
+              Semanas del mes
             </label>
             <input
               id="pc-weeks"
@@ -229,7 +231,7 @@ export function PayCardsPreviewModal({
               onChange={(e) => setResetGuardadito(e.target.checked)}
               className="h-4 w-4"
             />
-            Reiniciar guardadito a $0 para el nuevo ciclo
+            Reiniciar guardadito a $0 para el siguiente mes
           </label>
           <label className="flex items-center gap-2.5">
             <input

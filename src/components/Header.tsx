@@ -18,7 +18,7 @@ export type ActiveTab = 'pulso' | 'deudas' | 'calendario' | 'efectivo';
 interface HeaderProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
-  cycleLabel: string;
+  periodLabel: string;
   currentWeekNumber: number;
   totalWeeks: number;
   theme: 'light' | 'dark';
@@ -42,7 +42,7 @@ const TABS: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard }
 export function Header({
   activeTab,
   onSelectTab,
-  cycleLabel,
+  periodLabel,
   currentWeekNumber,
   totalWeeks,
   theme,
@@ -98,7 +98,7 @@ export function Header({
                 · Sem {currentWeekNumber}/{totalWeeks}
               </span>
             </div>
-            <p className="truncate text-xs text-[var(--ink-2)]">{cycleLabel}</p>
+            <p className="truncate text-xs text-[var(--ink-2)]">{periodLabel}</p>
           </div>
         </div>
 
