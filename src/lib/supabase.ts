@@ -7,9 +7,53 @@ export interface SupabaseRuntimeConfig {
 }
 
 const CONFIG_STORAGE_KEY = 'axopay_supabase_config_v1';
+const SESSION_STARTED_KEY = 'axopay_session_started_at';
 
 let cachedKey = '';
 let cachedClient: SupabaseClient | null = null;
+
+export function clearLegacyLocalAuthTokens(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.includes('-auth-token')) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // Silencioso si localStorage está restringido
+  }
+}
+
+export function markSessionStarted(): void {
+  try {
+    window.sessionStorage.setItem(SESSION_STARTED_KEY, String(Date.now()));
+  } catch {
+    // Silencioso
+  }
+}
+
+export function getSessionStartedAt(): number | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STARTED_KEY);
+    if (!raw) return null;
+    const ms = Number(raw);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSessionStarted(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_STARTED_KEY);
+  } catch {
+    // Silencioso
+  }
+}
 
 export function isEnvSupabaseLocked(): boolean {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
@@ -72,9 +116,11 @@ export function getSupabaseClient(): SupabaseClient | null {
   if (cachedClient && cachedKey === key) {
     return cachedClient;
   }
+  clearLegacyLocalAuthTokens();
   cachedKey = key;
   cachedClient = createClient(cfg.url, cfg.anonKey, {
     auth: {
+      storage: typeof window !== 'undefined' ? window.sessionStorage : undefined,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,

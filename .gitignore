@@ -2,7 +2,7 @@ node_modules
 dist
 skills
 *.tsbuildinfo
-*.sql
+*.local.sql
 *.gs
 *.pem
 *.key

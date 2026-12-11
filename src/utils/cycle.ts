@@ -23,27 +23,60 @@ const SPANISH_MONTHS = [
   'Diciembre',
 ];
 
-export function suggestNextCycleLabel(currentLabel: string): string {
+export function getCurrentMonthRangeLabel(referenceDate = new Date()): string {
+  const m = referenceDate.getMonth();
+  return `${SPANISH_MONTHS[m]} – ${SPANISH_MONTHS[(m + 1) % 12]}`;
+}
+
+export function cleanPeriodLabel(
+  label: string,
+  referenceDate = new Date()
+): string {
+  const cleaned = (label || '').replace(/^ciclo\s+/i, '').trim();
+  if (!cleaned || cleaned.toLowerCase() === 'mensual') {
+    return getCurrentMonthRangeLabel(referenceDate);
+  }
+  return cleaned;
+}
+
+export function resolveDisplayPeriodLabel(
+  state: Pick<FinanceState, 'cycleLabel' | 'lastClosedMonthKey'>,
+  referenceDate = new Date()
+): string {
+  const currentMonthKey = getTodayISO(referenceDate).slice(0, 7);
+  if (state.lastClosedMonthKey === currentMonthKey) {
+    return cleanPeriodLabel(state.cycleLabel, referenceDate);
+  }
+  return getCurrentMonthRangeLabel(referenceDate);
+}
+
+export function suggestNextCycleLabel(
+  currentLabel: string,
+  referenceDate = new Date()
+): string {
   const lower = currentLabel.toLowerCase();
-  const matchedIndices: number[] = [];
+  const matchedByPosition: Array<{ pos: number; idx: number }> = [];
   SPANISH_MONTHS.forEach((m, idx) => {
-    if (lower.includes(m.toLowerCase())) {
-      matchedIndices.push(idx);
+    const pos = lower.indexOf(m.toLowerCase());
+    if (pos !== -1) {
+      matchedByPosition.push({ pos, idx });
     }
   });
-  if (matchedIndices.length >= 2) {
-    const second = matchedIndices[1];
+  matchedByPosition.sort((a, b) => a.pos - b.pos);
+
+  if (matchedByPosition.length >= 2) {
+    const second = matchedByPosition[1].idx;
     const nextFirst = SPANISH_MONTHS[second];
     const nextSecond = SPANISH_MONTHS[(second + 1) % 12];
-    return `Ciclo ${nextFirst} – ${nextSecond}`;
+    return `${nextFirst} – ${nextSecond}`;
   }
-  if (matchedIndices.length === 1) {
-    const first = (matchedIndices[0] + 1) % 12;
+  if (matchedByPosition.length === 1) {
+    const first = (matchedByPosition[0].idx + 1) % 12;
     const second = (first + 1) % 12;
-    return `Ciclo ${SPANISH_MONTHS[first]} – ${SPANISH_MONTHS[second]}`;
+    return `${SPANISH_MONTHS[first]} – ${SPANISH_MONTHS[second]}`;
   }
-  const nextMonth = (new Date().getMonth() + 1) % 12;
-  return `Ciclo ${SPANISH_MONTHS[nextMonth]} – ${SPANISH_MONTHS[(nextMonth + 1) % 12]}`;
+  const nextMonth = (referenceDate.getMonth() + 1) % 12;
+  return `${SPANISH_MONTHS[nextMonth]} – ${SPANISH_MONTHS[(nextMonth + 1) % 12]}`;
 }
 
 export interface RolloverOptions {

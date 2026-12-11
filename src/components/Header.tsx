@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   LayoutDashboard,
+  Lock,
   Moon,
   Plus,
   Settings,
@@ -18,14 +19,16 @@ export type ActiveTab = 'pulso' | 'deudas' | 'calendario' | 'efectivo';
 interface HeaderProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
-  cycleLabel: string;
+  periodLabel: string;
   currentWeekNumber: number;
   totalWeeks: number;
   theme: 'light' | 'dark';
   privacyMode: boolean;
   cloudStatus: CloudSyncStatus;
+  hasActiveSession?: boolean;
   onToggleTheme: () => void;
   onTogglePrivacy: () => void;
+  onLockSession?: () => void;
   onOpenQuickCash: () => void;
   onOpenCardExpense: () => void;
   onOpenCloudSync: () => void;
@@ -42,14 +45,16 @@ const TABS: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard }
 export function Header({
   activeTab,
   onSelectTab,
-  cycleLabel,
+  periodLabel,
   currentWeekNumber,
   totalWeeks,
   theme,
   privacyMode,
   cloudStatus,
+  hasActiveSession = false,
   onToggleTheme,
   onTogglePrivacy,
+  onLockSession,
   onOpenQuickCash,
   onOpenCardExpense,
   onOpenCloudSync,
@@ -98,7 +103,7 @@ export function Header({
                 · Sem {currentWeekNumber}/{totalWeeks}
               </span>
             </div>
-            <p className="truncate text-xs text-[var(--ink-2)]">{cycleLabel}</p>
+            <p className="truncate text-xs text-[var(--ink-2)]">{periodLabel}</p>
           </div>
         </div>
 
@@ -176,8 +181,8 @@ export function Header({
           <button
             type="button"
             onClick={onTogglePrivacy}
-            aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
-            title={privacyMode ? 'Mostrar montos (P)' : 'Modo privacidad (P)'}
+            aria-label={privacyMode ? 'Mostrar montos en pantalla' : 'Ocultar montos en pantalla (solo visual)'}
+            title={privacyMode ? 'Mostrar montos (tecla P)' : 'Ocultar montos en pantalla (solo visual, tecla P)'}
             className={`btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full ${
               privacyMode ? 'border-[var(--signal-charge)] text-[var(--signal-charge)]' : ''
             }`}
@@ -188,6 +193,18 @@ export function Header({
               <Eye className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+
+          {hasActiveSession && onLockSession && (
+            <button
+              type="button"
+              onClick={onLockSession}
+              aria-label="Cerrar y bloquear sesión"
+              title="Cerrar y bloquear sesión"
+              className="btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full"
+            >
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"

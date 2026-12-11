@@ -64,6 +64,7 @@ export interface Adjustment {
   amount: number;
   kind: AdjustmentKind;
   card?: CardAssignment;
+  weekIndex?: number;
   dateISO: string;
   note?: string;
 }

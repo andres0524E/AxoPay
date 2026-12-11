@@ -108,9 +108,12 @@ export function buildMonthlyLedgerEvents(state: FinanceState): CalendarLedgerEve
 
   for (const sub of state.subscriptions) {
     if (!sub.active) continue;
-    for (const day of sub.chargeDays) {
-      const splitAmount =
-        sub.chargeDays.length > 1 ? sub.amount / sub.chargeDays.length : sub.amount;
+    const uniqueDays = Array.from(new Set(sub.chargeDays));
+    if (uniqueDays.length === 0) continue;
+    const rawSplit =
+      uniqueDays.length > 1 ? sub.amount / uniqueDays.length : sub.amount;
+    const splitAmount = Math.round((rawSplit + Number.EPSILON) * 100) / 100;
+    for (const day of uniqueDays) {
       events.push({
         id: `sub-${sub.id}-${day}`,
         day,

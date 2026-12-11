@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, LogOut, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
+import { KeyRound, Lock, LogOut, Moon, ShieldAlert, ShieldCheck, Sun } from 'lucide-react';
 import type { CloudSyncStatus } from '../hooks/useCloudSync';
 
 interface VaultLoginScreenProps {
@@ -8,6 +8,7 @@ interface VaultLoginScreenProps {
   errorMessage: string | null;
   onToggleTheme: () => void;
   onSignIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  onVerifyMfa: (code: string) => Promise<{ ok: boolean; error?: string }>;
   onSignOut: () => Promise<void>;
 }
 
@@ -17,10 +18,12 @@ export function VaultLoginScreen({
   errorMessage,
   onToggleTheme,
   onSignIn,
+  onVerifyMfa,
   onSignOut,
 }: VaultLoginScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -35,7 +38,19 @@ export function VaultLoginScreen({
     setLoading(false);
   };
 
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setLocalError(null);
+    const res = await onVerifyMfa(mfaCode);
+    if (!res.ok) {
+      setLocalError(res.error ?? 'Código 2FA inválido.');
+    }
+    setLoading(false);
+  };
+
   const isChecking = status === 'checking';
+  const isMfaRequired = status === 'mfa_required';
   const isSetupRequired = status === 'setup_required';
 
   return (
@@ -60,6 +75,8 @@ export function VaultLoginScreen({
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--line-strong)] bg-[var(--bg-elevated)] shadow-lg">
             {isSetupRequired ? (
               <ShieldAlert className="h-6 w-6 text-[var(--signal-msi)]" />
+            ) : isMfaRequired ? (
+              <KeyRound className="h-6 w-6 text-[var(--signal-charge)]" />
             ) : (
               <Lock className="h-6 w-6 text-[var(--signal-charge)]" />
             )}
@@ -69,10 +86,12 @@ export function VaultLoginScreen({
           </h1>
           <p className="mt-1 text-xs text-[var(--ink-2)]">
             {isChecking
-              ? 'Verificando credenciales de bóveda...'
-              : isSetupRequired
-                ? 'Configuración de seguridad pendiente en servidor'
-                : 'Bóveda financiera privada · Inicia sesión para acceder'}
+              ? 'Verificando sesión autorizada...'
+              : isMfaRequired
+                ? 'Verificación en 2 pasos (2FA) requerida'
+                : isSetupRequired
+                  ? 'Configuración de seguridad pendiente en servidor'
+                  : 'Acceso privado · Inicia sesión con tu cuenta autorizada'}
           </p>
         </div>
 
@@ -80,11 +99,63 @@ export function VaultLoginScreen({
           <div className="hairline-y py-8 text-center font-mono-num text-xs text-[var(--ink-2)]">
             Validando acceso...
           </div>
+        ) : isMfaRequired ? (
+          <form onSubmit={handleMfaSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="vault-mfa-code"
+                className="mb-1.5 block text-xs font-medium text-[var(--ink-2)]"
+              >
+                Código de 6 dígitos (app autenticadora)
+              </label>
+              <input
+                id="vault-mfa-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                className="input-ledger font-mono-num text-center text-lg tracking-[0.28em]"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                autoFocus
+                required
+              />
+            </div>
+
+            {(localError || errorMessage) && (
+              <p role="alert" className="text-xs font-medium text-[var(--signal-alert)]">
+                {localError ?? errorMessage}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || mfaCode.length !== 6}
+              className="btn-primary min-h-[46px] w-full rounded-full text-sm font-medium disabled:opacity-50"
+            >
+              {loading ? 'Verificando código...' : 'Verificar código'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMfaCode('');
+                setLocalError(null);
+                void onSignOut();
+              }}
+              className="btn-secondary flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full text-xs font-medium"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Cerrar sesión
+            </button>
+          </form>
         ) : isSetupRequired ? (
           <div className="space-y-4 rounded-2xl border border-[var(--signal-msi)]/35 bg-[var(--signal-msi-soft)] p-5 text-xs leading-relaxed">
             <p className="font-medium text-[var(--ink)]">
               {errorMessage ??
-                'Ejecuta el script de blindaje en el SQL Editor de Supabase para activar la validación de bóveda.'}
+                'Ejecuta la migración de seguridad en el SQL Editor de Supabase para habilitar la validación de acceso.'}
             </p>
             <button
               type="button"
@@ -127,7 +198,6 @@ export function VaultLoginScreen({
                 id="vault-password"
                 type="password"
                 autoComplete="current-password"
-                minLength={6}
                 className="input-ledger"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -146,12 +216,12 @@ export function VaultLoginScreen({
               disabled={loading}
               className="btn-primary min-h-[46px] w-full rounded-full text-sm font-medium disabled:opacity-50"
             >
-              {loading ? 'Abriendo bóveda...' : 'Desbloquear AxoPay'}
+              {loading ? 'Validando acceso...' : 'Iniciar sesión'}
             </button>
 
             <div className="flex items-center justify-center gap-1.5 pt-2 text-[11px] text-[var(--ink-3)]">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--signal-safe)]" />
-              <span>Acceso restringido · Registro público cerrado</span>
+              <span>Sesión temporal en esta pestaña · Auto-cierre por inactividad</span>
             </div>
           </form>
         )}

@@ -8,7 +8,8 @@ import type {
 import { getNextOccurrenceOfDay } from './dates';
 
 function round2(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
+  const r = Math.round((n + Number.EPSILON) * 100) / 100;
+  return r === 0 ? 0 : r;
 }
 
 export function calculateFinanceSummary(
@@ -41,7 +42,10 @@ export function calculateFinanceSummary(
     state.monthlyPurchases.reduce((sum, p) => sum + Math.max(0, p.grossAmount), 0)
   );
   const monthlyPurchasesCredits = round2(
-    state.monthlyPurchases.reduce((sum, p) => sum + Math.max(0, p.creditAmount), 0)
+    state.monthlyPurchases.reduce((sum, p) => {
+      const gross = Math.max(0, p.grossAmount);
+      return sum + Math.min(gross, Math.max(0, p.creditAmount));
+    }, 0)
   );
   const monthlyPurchasesNet = round2(
     state.monthlyPurchases.reduce(
@@ -54,13 +58,22 @@ export function calculateFinanceSummary(
   let extraDebtIncome = 0;
   let extraFreeIncome = 0;
 
+  const totalWeeks = Math.max(1, state.weeks.length || state.totalWeeks || 1);
+  const clampedCurrentWeek = Math.min(
+    Math.max(0, state.currentWeekIndex),
+    totalWeeks - 1
+  );
+
   for (const adj of state.adjustments) {
     const amt = Math.max(0, adj.amount);
     if (adj.kind === 'expense_debt') {
       extraDebtExpenses += amt;
     } else if (adj.kind === 'income_debt') {
       extraDebtIncome += amt;
-    } else if (adj.kind === 'income_free') {
+    } else if (
+      adj.kind === 'income_free' &&
+      (adj.weekIndex === undefined || adj.weekIndex === clampedCurrentWeek)
+    ) {
       extraFreeIncome += amt;
     }
   }
@@ -84,12 +97,6 @@ export function calculateFinanceSummary(
   const guardaditoApplied = round2(Math.min(totalGrossDebt, rawGuardadito));
   const netDebtToCover = round2(Math.max(0, totalGrossDebt - guardaditoApplied));
 
-  const totalWeeks = Math.max(1, state.weeks.length || state.totalWeeks || 1);
-  const clampedCurrentWeek = Math.min(
-    Math.max(0, state.currentWeekIndex),
-    totalWeeks - 1
-  );
-
   const totalSavedSoFar = round2(
     state.weeks.reduce((sum, w) => sum + Math.max(0, w.savedAmount), 0)
   );
@@ -99,45 +106,26 @@ export function calculateFinanceSummary(
       ? Math.min(100, round2((totalSavedSoFar / netDebtToCover) * 100))
       : 100;
 
-  const originalWeeklyTarget = netDebtToCover / totalWeeks;
+  const originalWeeklyTarget = round2(netDebtToCover / totalWeeks);
 
-  // Semanas ya cerradas/saltadas vs semanas activas restantes desde la semana actual
-  const remainingWeeksList = state.weeks.filter(
-    (w) =>
-      w.status !== 'skipped' &&
-      (w.index >= clampedCurrentWeek || w.status === 'pending')
-  );
-  // Si la semana actual ya se marcó como 'saved' o 'partial', calculamos cuánto falta para las siguientes
-  const futurePendingWeeks = state.weeks.filter(
-    (w) => w.index > clampedCurrentWeek && w.status !== 'skipped'
-  );
+  const pendingWeeks = state.weeks.filter((w) => w.status === 'pending');
+  const weeksRemaining = pendingWeeks.length;
+  const weeksElapsed = Math.max(0, totalWeeks - weeksRemaining);
   const currentWeekRecord = state.weeks[clampedCurrentWeek];
-  const currentWeekDone =
-    currentWeekRecord?.status === 'saved' || currentWeekRecord?.status === 'skipped';
-
-  const weeksRemainingForTarget = currentWeekDone
-    ? Math.max(1, futurePendingWeeks.length)
-    : Math.max(1, remainingWeeksList.filter((w) => w.status === 'pending' || w.status === 'partial' || w.index === clampedCurrentWeek).length);
-
-  const weeksElapsed = state.weeks.filter(
-    (w) => w.status === 'saved' || w.status === 'partial' || w.status === 'skipped'
-  ).length;
-  const weeksRemaining = Math.max(0, totalWeeks - weeksElapsed);
 
   const weeklyTarget =
     remainingDebtToSave <= 0
       ? 0
-      : remainingDebtToSave / weeksRemainingForTarget;
+      : round2(remainingDebtToSave / Math.max(1, pendingWeeks.length));
 
-  const paceDeltaPerWeek = weeklyTarget - originalWeeklyTarget;
+  const paceDeltaPerWeek = round2(weeklyTarget - originalWeeklyTarget);
 
   const thisWeekSaved = round2(currentWeekRecord?.savedAmount ?? 0);
-  const thisWeekRecommendedSave = currentWeekDone
-    ? 0
-    : Math.max(0, weeklyTarget);
+  const thisWeekRecommendedSave =
+    currentWeekRecord?.status === 'pending' ? Math.max(0, weeklyTarget) : 0;
 
   const thisWeekIncome = round2(Math.max(0, state.weeklyIncome) + extraFreeIncome);
-  // Si ya apartó esta semana, se toma lo apartado real; si aún no aparta, se proyecta el objetivo semanal
+  // Si ya apartó esta semana (total o parcial), se descuenta lo apartado real; si está pendiente, se proyecta la meta semanal
   const saveDeductionThisWeek =
     currentWeekRecord &&
     (currentWeekRecord.status === 'saved' || currentWeekRecord.status === 'partial')
@@ -146,7 +134,7 @@ export function calculateFinanceSummary(
         ? 0
         : thisWeekRecommendedSave;
 
-  const thisWeekFreeBeforeCash = thisWeekIncome - saveDeductionThisWeek;
+  const thisWeekFreeBeforeCash = round2(thisWeekIncome - saveDeductionThisWeek);
 
   // El efectivo NUNCA modifica netDebtToCover ni weeklyTarget; solo descuenta del libre semanal
   const thisWeekCashSpent = round2(
@@ -154,7 +142,7 @@ export function calculateFinanceSummary(
       .filter((e) => e.weekIndex === clampedCurrentWeek)
       .reduce((sum, e) => sum + Math.max(0, e.amount), 0)
   );
-  const thisWeekRemainingFree = thisWeekFreeBeforeCash - thisWeekCashSpent;
+  const thisWeekRemainingFree = round2(thisWeekFreeBeforeCash - thisWeekCashSpent);
 
   const totalCashSpentCycle = round2(
     state.cashExpenses.reduce((sum, e) => sum + Math.max(0, e.amount), 0)
@@ -215,7 +203,10 @@ export function calculateFinanceSummary(
   const sharedPurchasesTotal = round2(
     state.monthlyPurchases
       .filter((p) => p.card === 'shared')
-      .reduce((sum, p) => sum + Math.max(0, p.grossAmount - p.creditAmount), 0)
+      .reduce((sum, p) => sum + Math.max(0, p.grossAmount - p.creditAmount), 0) +
+      state.adjustments
+        .filter((a) => a.kind === 'expense_debt' && (!a.card || a.card === 'shared'))
+        .reduce((sum, a) => sum + Math.max(0, a.amount), 0)
   );
 
   return {
@@ -255,4 +246,24 @@ export function calculateFinanceSummary(
     },
     sharedPurchasesTotal,
   };
+}
+
+export function calculateFairTargetForWeek(
+  state: FinanceState,
+  summary: FinanceSummary,
+  weekIndex: number
+): number {
+  const targetWeek = state.weeks.find((w) => w.index === weekIndex);
+  if (!targetWeek) return summary.weeklyTarget;
+  const otherSaved = round2(
+    summary.totalSavedSoFar - Math.max(0, targetWeek.savedAmount)
+  );
+  const debtExcludingWeek = round2(
+    Math.max(0, summary.netDebtToCover - otherSaved)
+  );
+  if (debtExcludingWeek <= 0) return 0;
+  const otherPendingCount = state.weeks.filter(
+    (w) => w.index !== weekIndex && w.status === 'pending'
+  ).length;
+  return round2(debtExcludingWeek / (otherPendingCount + 1));
 }

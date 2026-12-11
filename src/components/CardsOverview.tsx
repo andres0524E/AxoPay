@@ -85,6 +85,14 @@ export function CardsOverview({
                     </strong>
                   </span>
                 )}
+                {data.adjustmentsTotal > 0 && (
+                  <span>
+                    Extras{' '}
+                    <strong className="text-[var(--ink)]">
+                      {formatMXN(data.adjustmentsTotal)}
+                    </strong>
+                  </span>
+                )}
               </div>
             </div>
           </article>

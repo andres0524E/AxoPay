@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Cloud, Download, History, RotateCcw, Upload } from 'lucide-react';
 import type { CardConfig, CardId, FinanceState } from '../types/finance';
+import { cleanPeriodLabel } from '../utils/cycle';
 import { formatMXN, formatShortDate } from '../utils/dates';
 import { BbvaLogo, NuLogo } from './BrandLogos';
 import { Modal } from './Modal';
@@ -9,6 +10,7 @@ interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   state: FinanceState;
+  periodLabel: string;
   theme: 'light' | 'dark';
   cloudUserEmail?: string;
   onToggleTheme: () => void;
@@ -30,6 +32,7 @@ export function SettingsModal({
   open,
   onClose,
   state,
+  periodLabel,
   theme,
   cloudUserEmail,
   onToggleTheme,
@@ -41,7 +44,6 @@ export function SettingsModal({
   onResetToSeed,
   onNotify,
 }: SettingsModalProps) {
-  const [cycleLabel, setCycleLabel] = useState(state.cycleLabel);
   const [weeklyIncome, setWeeklyIncome] = useState(String(state.weeklyIncome));
   const [totalWeeks, setTotalWeeks] = useState(String(state.totalWeeks));
   const [currentWeek, setCurrentWeek] = useState(String(state.currentWeekIndex + 1));
@@ -63,7 +65,7 @@ export function SettingsModal({
       Math.min(weeksNum - 1, (parseInt(currentWeek, 10) || 1) - 1)
     );
     onUpdateCycleSettings({
-      cycleLabel: cycleLabel.trim() || state.cycleLabel,
+      cycleLabel: periodLabel,
       weeklyIncome: Math.max(0, parseFloat(weeklyIncome) || 0),
       totalWeeks: weeksNum,
       currentWeekIndex: weekIdx,
@@ -114,22 +116,19 @@ export function SettingsModal({
       open={open}
       onClose={onClose}
       title="Configuración y respaldos"
-      subtitle="Ajusta tu ingreso semanal, semanas del ciclo, fechas de tarjetas o exporta tus datos."
+      subtitle="Ajusta tu ingreso semanal, semanas del mes, fechas de tarjetas o exporta tus datos."
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-6">
         <form onSubmit={handleSaveSettings} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="cfg-cycle" className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
-                Nombre del ciclo
-              </label>
-              <input
-                id="cfg-cycle"
-                className="input-ledger"
-                value={cycleLabel}
-                onChange={(e) => setCycleLabel(e.target.value)}
-              />
+              <span className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
+                Periodo (automático)
+              </span>
+              <div className="input-ledger flex items-center text-[var(--ink-2)] opacity-85">
+                {periodLabel}
+              </div>
             </div>
             <div>
               <label htmlFor="cfg-income" className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
@@ -150,7 +149,7 @@ export function SettingsModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="cfg-weeks" className="mb-1 block text-xs font-medium text-[var(--ink-2)]">
-                Semanas del ciclo
+                Semanas del mes
               </label>
               <input
                 id="cfg-weeks"
@@ -338,13 +337,13 @@ export function SettingsModal({
           <div className="hairline-t space-y-2 pt-4">
             <h3 className="flex items-center gap-1.5 text-sm font-medium">
               <History className="h-4 w-4 text-[var(--ink-2)]" aria-hidden="true" />
-              Historial de ciclos ({state.history.length})
+              Historial de pagos ({state.history.length})
             </h3>
             <div className="divide-fade max-h-40 overflow-y-auto">
               {state.history.map((h) => (
                 <div key={h.id} className="py-2 text-xs">
                   <div className="flex justify-between font-medium">
-                    <span>{h.label}</span>
+                    <span>{cleanPeriodLabel(h.label)}</span>
                     <span className="font-mono-num text-[var(--ink-2)]">
                       {formatShortDate(h.closedAtISO)}
                     </span>

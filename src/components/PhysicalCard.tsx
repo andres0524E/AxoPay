@@ -124,7 +124,7 @@ export function PhysicalCard({ card, total }: PhysicalCardProps) {
         <ContactlessMark />
       </div>
 
-      {/* Fila media: Chip + Saldo del ciclo */}
+      {/* Fila media: Chip + Saldo del mes */}
       <div className="relative flex items-end justify-between gap-3">
         <EmvChip />
         <div className="text-right">

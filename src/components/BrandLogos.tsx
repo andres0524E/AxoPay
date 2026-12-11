@@ -62,7 +62,7 @@ export function CardBrandBadge({
   }
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border border-[var(--line)] px-2 py-0.5 font-mono-num text-[10px] font-medium uppercase tracking-wider text-[var(--ink-2)] ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--line)] px-1.5 py-0.5 font-mono-num text-[9px] font-medium uppercase tracking-wider text-[var(--ink-2)] ${className}`}
     >
       Compartida
     </span>
