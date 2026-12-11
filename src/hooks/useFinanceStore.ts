@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildWeeks, createInitialState } from '../data/seed';
+import { getSupabaseConfig } from '../lib/supabase';
 import type {
   Adjustment,
   CardConfig,
@@ -13,10 +14,12 @@ import type {
 } from '../types/finance';
 import { calculateFinanceSummary } from '../utils/calculations';
 import { rolloverCycleState } from '../utils/cycle';
-import { safeJsonParse, sanitizeText } from '../utils/security';
+import { safeJsonParse } from '../utils/security';
+import { validateAndSanitizeState } from '../utils/stateValidator';
 
 const STORAGE_KEY = 'axopay_finanzas_v1';
 const LEGACY_STORAGE_KEY = 'cabal_finanzas_v1';
+const THEME_STORAGE_KEY = 'axopay_theme_v1';
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -26,99 +29,43 @@ function createId(prefix: string): string {
 }
 
 export function sanitizeLoadedState(raw: unknown): FinanceState {
-  const fallback = createInitialState();
-  if (!raw || typeof raw !== 'object') return fallback;
-  const candidate = raw as Partial<FinanceState>;
-  if (!candidate.cards || !Array.isArray(candidate.subscriptions) || !Array.isArray(candidate.installments)) {
-    return fallback;
+  return validateAndSanitizeState(raw);
+}
+
+function purgeFinancialLocalStorage(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Silencioso si localStorage está restringido
   }
+}
 
-  const totalWeeks = Math.max(1, Math.min(12, Number(candidate.totalWeeks) || fallback.totalWeeks));
-  const weeks = buildWeeks(
-    totalWeeks,
-    Array.isArray(candidate.weeks) ? candidate.weeks : undefined
-  );
-
-  const isLegacyV1 = !candidate.version || candidate.version < 2;
-  const rawDiscLabel = candidate.subscriptionDiscount?.label ?? '';
-  const cleanDiscLabel =
-    !rawDiscLabel ||
-    rawDiscLabel.toLowerCase().includes('apoyo') ||
-    rawDiscLabel.toLowerCase().includes('extra para suscripciones')
-      ? 'Abono de $500'
-      : rawDiscLabel;
-
-  const upgradedSubscriptions = candidate.subscriptions.map((s) => ({
-    ...s,
-    name: sanitizeText(s.name, 60) || 'Suscripción',
-    note: s.note ? sanitizeText(s.note, 100) : undefined,
-    brand:
-      s.id === 'sub-prime' && (!s.brand || s.brand === 'none')
-        ? ('prime' as const)
-        : s.brand,
-  }));
-
-  return {
-    ...fallback,
-    ...candidate,
-    version: 2,
-    cycleLabel: sanitizeText(candidate.cycleLabel, 60) || fallback.cycleLabel,
-    theme: isLegacyV1 ? 'dark' : candidate.theme === 'light' ? 'light' : 'dark',
-    subscriptions: upgradedSubscriptions,
-    subscriptionDiscount: candidate.subscriptionDiscount
-      ? {
-          ...candidate.subscriptionDiscount,
-          label: sanitizeText(cleanDiscLabel, 60) || 'Abono de $500',
-        }
-      : fallback.subscriptionDiscount,
-    weeklyIncome: Number.isFinite(candidate.weeklyIncome)
-      ? Math.max(0, Number(candidate.weeklyIncome))
-      : fallback.weeklyIncome,
-    totalWeeks,
-    currentWeekIndex: Math.min(
-      Math.max(0, Number(candidate.currentWeekIndex) || 0),
-      totalWeeks - 1
-    ),
-    weeks,
-    installments: candidate.installments.map((m) => ({
-      ...m,
-      name: sanitizeText(m.name, 60) || 'Compra a meses',
-      note: m.note ? sanitizeText(m.note, 100) : undefined,
-    })),
-    monthlyPurchases: Array.isArray(candidate.monthlyPurchases)
-      ? candidate.monthlyPurchases.map((p) => ({
-          ...p,
-          name: sanitizeText(p.name, 60) || 'Compra',
-          note: p.note ? sanitizeText(p.note, 100) : undefined,
-        }))
-      : fallback.monthlyPurchases,
-    adjustments: Array.isArray(candidate.adjustments)
-      ? candidate.adjustments.map((a) => ({
-          ...a,
-          title: sanitizeText(a.title, 60) || 'Movimiento',
-          note: a.note ? sanitizeText(a.note, 100) : undefined,
-        }))
-      : [],
-    cashExpenses: Array.isArray(candidate.cashExpenses)
-      ? candidate.cashExpenses.map((e) => ({
-          ...e,
-          concept: sanitizeText(e.concept, 60) || e.category,
-          note: e.note ? sanitizeText(e.note, 100) : undefined,
-        }))
-      : [],
-    history: Array.isArray(candidate.history) ? candidate.history : [],
-  };
+function readSavedTheme(): 'light' | 'dark' {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'light'
+      ? 'light'
+      : 'dark';
+  } catch {
+    return 'dark';
+  }
 }
 
 function loadInitialState(): FinanceState {
+  const theme = readSavedTheme();
+  if (getSupabaseConfig()) {
+    // Con nube activa: cero datos financieros guardados en claro en localStorage (solo RAM)
+    purgeFinancialLocalStorage();
+    return { ...createInitialState(), theme };
+  }
   try {
     const raw =
       window.localStorage.getItem(STORAGE_KEY) ??
       window.localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!raw) return createInitialState();
+    if (!raw) return { ...createInitialState(), theme };
     return sanitizeLoadedState(safeJsonParse(raw, 1_024_000));
   } catch {
-    return createInitialState();
+    return { ...createInitialState(), theme };
   }
 }
 
@@ -146,7 +93,12 @@ export function useFinanceStore() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(THEME_STORAGE_KEY, state.theme);
+      if (getSupabaseConfig()) {
+        purgeFinancialLocalStorage();
+      } else {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }
     } catch {
       // Silencioso si localStorage está restringido
     }

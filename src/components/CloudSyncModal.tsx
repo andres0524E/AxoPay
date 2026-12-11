@@ -2,7 +2,10 @@ import { useState } from 'react';
 import {
   Cloud,
   CloudOff,
+  Copy,
   Download,
+  KeyRound,
+  Lock,
   LogOut,
   ShieldCheck,
   Upload,
@@ -19,6 +22,7 @@ interface CloudSyncModalProps {
   onClose: () => void;
   config: SupabaseRuntimeConfig | null;
   userEmail?: string;
+  mfaEnabled: boolean;
   status: CloudSyncStatus;
   errorMessage: string | null;
   lastSyncedAt: string | null;
@@ -28,6 +32,16 @@ interface CloudSyncModalProps {
   onDisconnectConfig: () => void;
   onSignIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   onSignOut: () => Promise<void>;
+  onStartMfaEnroll: () => Promise<{
+    ok: boolean;
+    factorId?: string;
+    qrCode?: string;
+    secret?: string;
+    error?: string;
+  }>;
+  onConfirmMfaEnroll: (factorId: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  onDisableMfa: () => Promise<{ ok: boolean; error?: string }>;
+  onUpdatePassword: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   onResolveConflict: (choice: 'local' | 'cloud') => Promise<void>;
   onSyncNow: () => Promise<void>;
   onForcePull: () => Promise<void>;
@@ -39,6 +53,7 @@ export function CloudSyncModal({
   onClose,
   config,
   userEmail,
+  mfaEnabled,
   status,
   errorMessage,
   lastSyncedAt,
@@ -48,6 +63,10 @@ export function CloudSyncModal({
   onDisconnectConfig,
   onSignIn,
   onSignOut,
+  onStartMfaEnroll,
+  onConfirmMfaEnroll,
+  onDisableMfa,
+  onUpdatePassword,
   onResolveConflict,
   onSyncNow,
   onForcePull,
@@ -59,6 +78,23 @@ export function CloudSyncModal({
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authFeedback, setAuthFeedback] = useState<string | null>(null);
+
+  // Estado UI 2FA (TOTP)
+  const [enrollData, setEnrollData] = useState<{
+    factorId: string;
+    qrCode: string;
+    secret: string;
+  } | null>(null);
+  const [enrollCode, setEnrollCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+
+  // Estado UI cambio de contraseña (>= 12 caracteres)
+  const [showPassForm, setShowPassForm] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passBusy, setPassBusy] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
 
   const handleSaveConfig = (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,6 +119,71 @@ export function CloudSyncModal({
     setAuthLoading(false);
   };
 
+  const handleBeginMfa = async () => {
+    setMfaBusy(true);
+    setMfaError(null);
+    const res = await onStartMfaEnroll();
+    if (res.ok && res.factorId && res.qrCode && res.secret) {
+      setEnrollData({
+        factorId: res.factorId,
+        qrCode: res.qrCode,
+        secret: res.secret,
+      });
+      setEnrollCode('');
+    } else {
+      setMfaError(res.error ?? 'No se pudo iniciar la configuración 2FA.');
+    }
+    setMfaBusy(false);
+  };
+
+  const handleConfirmMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!enrollData) return;
+    setMfaBusy(true);
+    setMfaError(null);
+    const res = await onConfirmMfaEnroll(enrollData.factorId, enrollCode);
+    if (res.ok) {
+      setEnrollData(null);
+      setEnrollCode('');
+    } else {
+      setMfaError(res.error ?? 'Código inválido.');
+    }
+    setMfaBusy(false);
+  };
+
+  const handleDisableMfa = async () => {
+    setMfaBusy(true);
+    setMfaError(null);
+    const res = await onDisableMfa();
+    if (!res.ok) {
+      setMfaError(res.error ?? 'No se pudo desactivar 2FA.');
+    }
+    setMfaBusy(false);
+  };
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassError(null);
+    if (newPassword.length < 12) {
+      setPassError('La contraseña nueva debe tener mínimo 12 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPassError('Las contraseñas no coinciden.');
+      return;
+    }
+    setPassBusy(true);
+    const res = await onUpdatePassword(newPassword);
+    if (res.ok) {
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPassForm(false);
+    } else {
+      setPassError(res.error ?? 'No se pudo actualizar la contraseña.');
+    }
+    setPassBusy(false);
+  };
+
   const localSummary = calculateFinanceSummary(localState);
   const cloudSummary = conflictCloudState
     ? calculateFinanceSummary(conflictCloudState)
@@ -92,8 +193,8 @@ export function CloudSyncModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Bóveda en la nube"
-      subtitle="Sincronización cifrada entre tus dispositivos. El registro público está cerrado."
+      title="Sincronización en la nube"
+      subtitle="Conexión HTTPS con Supabase y control de acceso por usuario (RLS). El registro público está cerrado."
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-5">
@@ -170,7 +271,6 @@ export function CloudSyncModal({
                 <input
                   id="auth-pass"
                   type="password"
-                  minLength={6}
                   className="input-ledger"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -289,7 +389,172 @@ export function CloudSyncModal({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            {/* Seguridad de cuenta: 2FA (TOTP) y contraseña >= 12 */}
+            <div className="hairline-t space-y-3 pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[var(--signal-charge)]" />
+                  <div>
+                    <div className="text-xs font-medium text-[var(--ink)]">
+                      Autenticación en 2 pasos (2FA / TOTP)
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-2)]">
+                      {mfaEnabled
+                        ? 'Activo · Se solicita código al iniciar sesión'
+                        : 'Recomendado · Usa Apple Contraseñas o Google Authenticator'}
+                    </div>
+                  </div>
+                </div>
+                {!enrollData && (
+                  mfaEnabled ? (
+                    <button
+                      type="button"
+                      disabled={mfaBusy}
+                      onClick={handleDisableMfa}
+                      className="btn-secondary min-h-[36px] shrink-0 rounded-full px-3 text-xs text-[var(--signal-alert)] disabled:opacity-50"
+                    >
+                      Desactivar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={mfaBusy}
+                      onClick={handleBeginMfa}
+                      className="btn-secondary min-h-[36px] shrink-0 rounded-full px-3 text-xs font-medium disabled:opacity-50"
+                    >
+                      Activar 2FA
+                    </button>
+                  )
+                )}
+              </div>
+
+              {enrollData && (
+                <form
+                  onSubmit={handleConfirmMfa}
+                  className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3.5 text-xs"
+                >
+                  <p className="text-[var(--ink-2)]">
+                    1. Escanea el código QR con tu app autenticadora (o copia la clave secreta) y escribe el código de 6 dígitos para activar.
+                  </p>
+                  <div className="flex flex-col items-center gap-3 sm:flex-row">
+                    <img
+                      src={enrollData.qrCode}
+                      alt="Código QR para autenticación 2FA"
+                      className="h-32 w-32 rounded-lg bg-white p-1.5"
+                    />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="text-[11px] text-[var(--ink-2)]">Clave manual:</div>
+                      <div className="flex items-center gap-1.5">
+                        <code className="truncate rounded bg-[var(--bg-elevated)] px-2 py-1 font-mono-num text-[11px]">
+                          {enrollData.secret}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(enrollData.secret).catch(() => {});
+                            onNotify('Clave copiada');
+                          }}
+                          aria-label="Copiar clave secreta"
+                          className="btn-secondary flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        pattern="[0-9]{6}"
+                        className="input-ledger font-mono-num text-center tracking-[0.22em]"
+                        value={enrollCode}
+                        onChange={(e) => setEnrollCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Código 6 dígitos"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={mfaBusy || enrollCode.length !== 6}
+                      className="btn-primary min-h-[38px] flex-1 rounded-full text-xs font-medium disabled:opacity-50"
+                    >
+                      {mfaBusy ? 'Verificando...' : 'Confirmar 2FA'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnrollData(null);
+                        setMfaError(null);
+                      }}
+                      className="btn-secondary min-h-[38px] rounded-full px-3.5 text-xs"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {mfaError && (
+                <p className="text-xs font-medium text-[var(--signal-alert)]">{mfaError}</p>
+              )}
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-[var(--ink-2)]" />
+                  <span className="text-xs font-medium text-[var(--ink)]">
+                    Contraseña de acceso (mín. 12 caracteres)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPassForm((v) => !v);
+                    setPassError(null);
+                  }}
+                  className="btn-secondary min-h-[36px] shrink-0 rounded-full px-3 text-xs"
+                >
+                  {showPassForm ? 'Ocultar' : 'Cambiar'}
+                </button>
+              </div>
+
+              {showPassForm && (
+                <form onSubmit={handlePasswordChange} className="space-y-2.5 pt-1 text-xs">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    className="input-ledger"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Nueva contraseña (mínimo 12 caracteres)"
+                    required
+                  />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    className="input-ledger"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirmar nueva contraseña"
+                    required
+                  />
+                  {passError && (
+                    <p className="font-medium text-[var(--signal-alert)]">{passError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={passBusy}
+                    className="btn-primary min-h-[38px] w-full rounded-full text-xs font-medium disabled:opacity-50"
+                  >
+                    {passBusy ? 'Actualizando...' : 'Guardar nueva contraseña'}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="hairline-t flex flex-wrap items-center justify-between gap-2 pt-3">
               <button
                 type="button"
                 onClick={() => {
@@ -299,7 +564,7 @@ export function CloudSyncModal({
                 className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--signal-alert)] hover:underline"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Cerrar sesión y limpiar equipo
+                Cerrar sesión y limpiar memoria
               </button>
 
               {config.source === 'local' && (

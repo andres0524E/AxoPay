@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   LayoutDashboard,
+  Lock,
   Moon,
   Plus,
   Settings,
@@ -24,8 +25,10 @@ interface HeaderProps {
   theme: 'light' | 'dark';
   privacyMode: boolean;
   cloudStatus: CloudSyncStatus;
+  hasActiveSession?: boolean;
   onToggleTheme: () => void;
   onTogglePrivacy: () => void;
+  onLockSession?: () => void;
   onOpenQuickCash: () => void;
   onOpenCardExpense: () => void;
   onOpenCloudSync: () => void;
@@ -48,8 +51,10 @@ export function Header({
   theme,
   privacyMode,
   cloudStatus,
+  hasActiveSession = false,
   onToggleTheme,
   onTogglePrivacy,
+  onLockSession,
   onOpenQuickCash,
   onOpenCardExpense,
   onOpenCloudSync,
@@ -176,8 +181,8 @@ export function Header({
           <button
             type="button"
             onClick={onTogglePrivacy}
-            aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
-            title={privacyMode ? 'Mostrar montos (P)' : 'Modo privacidad (P)'}
+            aria-label={privacyMode ? 'Mostrar montos en pantalla' : 'Ocultar montos en pantalla (solo visual)'}
+            title={privacyMode ? 'Mostrar montos (tecla P)' : 'Ocultar montos en pantalla (solo visual, tecla P)'}
             className={`btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full ${
               privacyMode ? 'border-[var(--signal-charge)] text-[var(--signal-charge)]' : ''
             }`}
@@ -188,6 +193,18 @@ export function Header({
               <Eye className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+
+          {hasActiveSession && onLockSession && (
+            <button
+              type="button"
+              onClick={onLockSession}
+              aria-label="Cerrar y bloquear sesión"
+              title="Cerrar y bloquear sesión"
+              className="btn-secondary flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full"
+            >
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"

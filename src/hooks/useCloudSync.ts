@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
+  clearLegacyLocalAuthTokens,
+  clearSessionStarted,
   clearSupabaseConfig,
+  getSessionStartedAt,
   getSupabaseClient,
   getSupabaseConfig,
+  markSessionStarted,
   saveSupabaseConfig,
   type SupabaseRuntimeConfig,
 } from '../lib/supabase';
@@ -16,6 +20,7 @@ export type CloudSyncStatus =
   | 'unconfigured'
   | 'checking'
   | 'signed_out'
+  | 'mfa_required'
   | 'setup_required'
   | 'syncing'
   | 'synced'
@@ -40,6 +45,8 @@ export function useCloudSync({
   const [config, setConfig] = useState<SupabaseRuntimeConfig | null>(getSupabaseConfig);
   const [user, setUser] = useState<User | null>(null);
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [status, setStatus] = useState<CloudSyncStatus>(() =>
     getSupabaseConfig() ? 'checking' : 'unconfigured'
   );
@@ -136,17 +143,47 @@ export function useCloudSync({
       const client = getSupabaseClient();
       if (!client) return;
 
+      if (!getSessionStartedAt()) {
+        markSessionStarted();
+      }
+
+      setStatus('checking');
+
+      // 1. Verificar MFA (aal2 requerido si el usuario ya tiene 2FA TOTP activado)
+      const [aalRes, factorsRes] = await Promise.all([
+        client.auth.mfa.getAuthenticatorAssuranceLevel(),
+        client.auth.mfa.listFactors(),
+      ]);
+
+      const verifiedTotp =
+        factorsRes.data?.totp?.find((f) => f.status === 'verified') ?? null;
+      setMfaEnabled(Boolean(verifiedTotp));
+      setMfaFactorId(verifiedTotp?.id ?? null);
+
+      const aal = aalRes.data;
+      if (
+        verifiedTotp &&
+        aal?.nextLevel === 'aal2' &&
+        aal.currentLevel !== 'aal2'
+      ) {
+        setIsAuthorized(false);
+        setStatus('mfa_required');
+        setErrorMessage(null);
+        return;
+      }
+
       const cached = adminCacheRef.current.get(sessionUser.id);
       if (cached === true) {
         setIsAuthorized(true);
         if (initialSyncedUserRef.current !== sessionUser.id) {
           initialSyncedUserRef.current = sessionUser.id;
           await performInitialSync(sessionUser.id);
+        } else {
+          setStatus('synced');
         }
         return;
       }
 
-      setStatus('checking');
       const { data, error } = await client.rpc('es_admin');
 
       if (error) {
@@ -161,7 +198,7 @@ export function useCloudSync({
           setIsAuthorized(false);
           setStatus('setup_required');
           setErrorMessage(
-            'Falta aplicar el script de blindaje en Supabase para habilitar la validación de bóveda.'
+            'Falta aplicar el script de seguridad en Supabase para habilitar la validación de acceso.'
           );
           return;
         }
@@ -175,9 +212,13 @@ export function useCloudSync({
         adminCacheRef.current.set(sessionUser.id, false);
         setIsAuthorized(false);
         initialSyncedUserRef.current = null;
+        clearSessionStarted();
+        clearLegacyLocalAuthTokens();
         clearLocalVaultData();
         await client.auth.signOut().catch(() => {});
         setUser(null);
+        setMfaEnabled(false);
+        setMfaFactorId(null);
         setStatus('signed_out');
         setErrorMessage('Acceso no autorizado para esta cuenta.');
         return;
@@ -189,6 +230,8 @@ export function useCloudSync({
       if (initialSyncedUserRef.current !== sessionUser.id) {
         initialSyncedUserRef.current = sessionUser.id;
         await performInitialSync(sessionUser.id);
+      } else {
+        setStatus('synced');
       }
     },
     [clearLocalVaultData, performInitialSync]
@@ -312,11 +355,15 @@ export function useCloudSync({
       await client.auth.signOut().catch(() => {});
     }
     clearSupabaseConfig();
+    clearSessionStarted();
+    clearLegacyLocalAuthTokens();
     adminCacheRef.current.clear();
     initialSyncedUserRef.current = null;
     clearLocalVaultData();
     setUser(null);
     setIsAuthorized(false);
+    setMfaEnabled(false);
+    setMfaFactorId(null);
     setConflictCloudState(null);
     setConfig(getSupabaseConfig());
     setStatus(getSupabaseConfig() ? 'signed_out' : 'unconfigured');
@@ -336,26 +383,166 @@ export function useCloudSync({
         setErrorMessage(friendly);
         return { ok: false, error: friendly };
       }
+      markSessionStarted();
       return { ok: true };
     },
     []
   );
 
-  const signOut = useCallback(async () => {
+  const verifyMfaCode = useCallback(
+    async (code: string): Promise<{ ok: boolean; error?: string }> => {
+      const client = getSupabaseClient();
+      if (!client) return { ok: false, error: 'Servicio no disponible.' };
+      const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+      if (cleanCode.length !== 6) {
+        return { ok: false, error: 'Ingresa el código de 6 dígitos de tu app autenticadora.' };
+      }
+      let targetFactorId = mfaFactorId;
+      if (!targetFactorId) {
+        const { data: factorsData } = await client.auth.mfa.listFactors();
+        targetFactorId =
+          factorsData?.totp?.find((f) => f.status === 'verified')?.id ?? null;
+      }
+      if (!targetFactorId) {
+        return { ok: false, error: 'No se encontró un factor 2FA activo.' };
+      }
+      const { error } = await client.auth.mfa.challengeAndVerify({
+        factorId: targetFactorId,
+        code: cleanCode,
+      });
+      if (error) {
+        return { ok: false, error: 'Código 2FA inválido o expirado.' };
+      }
+      const { data: userRes } = await client.auth.getUser();
+      if (userRes.user) {
+        await verifyAdminAndSync(userRes.user);
+      }
+      return { ok: true };
+    },
+    [mfaFactorId, verifyAdminAndSync]
+  );
+
+  const startMfaEnroll = useCallback(async (): Promise<{
+    ok: boolean;
+    factorId?: string;
+    qrCode?: string;
+    secret?: string;
+    error?: string;
+  }> => {
     const client = getSupabaseClient();
-    if (client) {
-      await client.auth.signOut().catch(() => {});
+    if (!client) return { ok: false, error: 'Servicio no disponible.' };
+
+    // Limpiar factores TOTP pendientes (unverified) para evitar duplicados
+    const { data: listData } = await client.auth.mfa.listFactors();
+    const unverified = (listData?.all ?? []).filter(
+      (f) => f.factor_type === 'totp' && f.status === 'unverified'
+    );
+    for (const stale of unverified) {
+      await client.auth.mfa.unenroll({ factorId: stale.id }).catch(() => {});
     }
-    adminCacheRef.current.clear();
-    initialSyncedUserRef.current = null;
-    clearLocalVaultData();
-    setUser(null);
-    setIsAuthorized(false);
-    setConflictCloudState(null);
-    setErrorMessage(null);
-    setStatus('signed_out');
-    onNotify('Bóveda cerrada y caché local limpio');
-  }, [clearLocalVaultData, onNotify]);
+
+    const { data, error } = await client.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName: 'AxoPay Authenticator',
+    });
+    if (error || !data) {
+      return { ok: false, error: 'No se pudo iniciar la configuración 2FA.' };
+    }
+    return {
+      ok: true,
+      factorId: data.id,
+      qrCode: data.totp.qr_code,
+      secret: data.totp.secret,
+    };
+  }, []);
+
+  const confirmMfaEnroll = useCallback(
+    async (factorId: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+      const client = getSupabaseClient();
+      if (!client) return { ok: false, error: 'Servicio no disponible.' };
+      const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+      if (cleanCode.length !== 6) {
+        return { ok: false, error: 'Ingresa el código de 6 dígitos.' };
+      }
+      const { error } = await client.auth.mfa.challengeAndVerify({
+        factorId,
+        code: cleanCode,
+      });
+      if (error) {
+        return { ok: false, error: 'Código inválido. Verifica la hora de tu dispositivo e inténtalo de nuevo.' };
+      }
+      setMfaEnabled(true);
+      setMfaFactorId(factorId);
+      onNotify('Autenticación 2FA activada correctamente');
+      return { ok: true };
+    },
+    [onNotify]
+  );
+
+  const disableMfa = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const client = getSupabaseClient();
+    if (!client) return { ok: false, error: 'Servicio no disponible.' };
+    let targetFactorId = mfaFactorId;
+    if (!targetFactorId) {
+      const { data: listData } = await client.auth.mfa.listFactors();
+      targetFactorId = listData?.totp?.find((f) => f.status === 'verified')?.id ?? null;
+    }
+    if (!targetFactorId) {
+      setMfaEnabled(false);
+      return { ok: true };
+    }
+    const { error } = await client.auth.mfa.unenroll({ factorId: targetFactorId });
+    if (error) {
+      return {
+        ok: false,
+        error: 'No se pudo desactivar 2FA. Cierra sesión, vuelve a entrar con tu código y reintenta.',
+      };
+    }
+    setMfaEnabled(false);
+    setMfaFactorId(null);
+    onNotify('Autenticación 2FA desactivada');
+    return { ok: true };
+  }, [mfaFactorId, onNotify]);
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      const client = getSupabaseClient();
+      if (!client) return { ok: false, error: 'Servicio no disponible.' };
+      if (newPassword.length < 12) {
+        return { ok: false, error: 'La contraseña debe tener al menos 12 caracteres.' };
+      }
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      if (error) {
+        return { ok: false, error: 'No se pudo actualizar la contraseña. Vuelve a iniciar sesión e inténtalo.' };
+      }
+      onNotify('Contraseña actualizada');
+      return { ok: true };
+    },
+    [onNotify]
+  );
+
+  const signOut = useCallback(
+    async (reason?: string) => {
+      const client = getSupabaseClient();
+      if (client) {
+        await client.auth.signOut().catch(() => {});
+      }
+      clearSessionStarted();
+      clearLegacyLocalAuthTokens();
+      adminCacheRef.current.clear();
+      initialSyncedUserRef.current = null;
+      clearLocalVaultData();
+      setUser(null);
+      setIsAuthorized(false);
+      setMfaEnabled(false);
+      setMfaFactorId(null);
+      setConflictCloudState(null);
+      setErrorMessage(null);
+      setStatus('signed_out');
+      onNotify(reason ?? 'Sesión cerrada y memoria local limpia');
+    },
+    [clearLocalVaultData, onNotify]
+  );
 
   const resolveConflict = useCallback(
     async (choice: 'local' | 'cloud') => {
@@ -413,6 +600,7 @@ export function useCloudSync({
     config,
     user,
     isAuthorized,
+    mfaEnabled,
     status,
     errorMessage,
     lastSyncedAt,
@@ -420,6 +608,11 @@ export function useCloudSync({
     configureSupabase,
     disconnectConfig,
     signIn,
+    verifyMfaCode,
+    startMfaEnroll,
+    confirmMfaEnroll,
+    disableMfa,
+    updatePassword,
     signOut,
     resolveConflict,
     syncNow,

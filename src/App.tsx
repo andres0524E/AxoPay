@@ -4,6 +4,7 @@ import { CASH_CATEGORIES } from './data/seed';
 import type { CashCategory } from './types/finance';
 import { formatMXN, getTodayISO } from './utils/dates';
 import { resolveDisplayPeriodLabel } from './utils/cycle';
+import { getSessionStartedAt } from './lib/supabase';
 import { useFinanceStore } from './hooks/useFinanceStore';
 import { useCloudSync } from './hooks/useCloudSync';
 import { Header, type ActiveTab } from './components/Header';
@@ -22,6 +23,8 @@ import { CelebrationBurst } from './components/CelebrationBurst';
 import { Modal } from './components/Modal';
 
 const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
+const INACTIVITY_LOCK_MS = 20 * 60 * 1000;
+const MAX_SESSION_MS = 4 * 60 * 60 * 1000;
 
 export default function App() {
   const store = useFinanceStore();
@@ -91,6 +94,47 @@ export default function App() {
 
   const isVaultLocked =
     Boolean(cloudSync.config) && (!cloudSync.user || !cloudSync.isAuthorized);
+
+  // Auto-cierre real de sesión por inactividad (20 min) o expiración máxima (4 horas)
+  useEffect(() => {
+    if (isVaultLocked || !cloudSync.config || !cloudSync.user) return;
+    let lastActivityMs = Date.now();
+    const touchActivity = () => {
+      lastActivityMs = Date.now();
+    };
+
+    const enforceSessionTimeout = () => {
+      const now = Date.now();
+      const startedAt = getSessionStartedAt();
+      if (startedAt && now - startedAt >= MAX_SESSION_MS) {
+        void cloudSync.signOut('Tu sesión expiró por límite de tiempo. Vuelve a iniciar sesión.');
+        return true;
+      }
+      if (now - lastActivityMs >= INACTIVITY_LOCK_MS) {
+        void cloudSync.signOut('Sesión cerrada automáticamente por inactividad.');
+        return true;
+      }
+      return false;
+    };
+
+    const intervalId = window.setInterval(enforceSessionTimeout, 30_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        enforceSessionTimeout();
+      }
+    };
+    window.addEventListener('pointerdown', touchActivity, { passive: true });
+    window.addEventListener('keydown', touchActivity, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    enforceSessionTimeout();
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('pointerdown', touchActivity);
+      window.removeEventListener('keydown', touchActivity);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isVaultLocked, cloudSync]);
 
   // Atajos de teclado "E" (efectivo) y "P" (privacidad) solo con bóveda desbloqueada
   useEffect(() => {
@@ -162,7 +206,8 @@ export default function App() {
         errorMessage={cloudSync.errorMessage}
         onToggleTheme={store.toggleTheme}
         onSignIn={cloudSync.signIn}
-        onSignOut={cloudSync.signOut}
+        onVerifyMfa={cloudSync.verifyMfaCode}
+        onSignOut={() => cloudSync.signOut()}
       />
     );
   }
@@ -185,8 +230,12 @@ export default function App() {
         theme={state.theme}
         privacyMode={privacyMode}
         cloudStatus={cloudSync.status}
+        hasActiveSession={Boolean(cloudSync.user && cloudSync.isAuthorized)}
         onToggleTheme={store.toggleTheme}
         onTogglePrivacy={() => setPrivacyMode((p) => !p)}
+        onLockSession={() => {
+          void cloudSync.signOut('Sesión cerrada y bloqueada');
+        }}
         onOpenQuickCash={() => setQuickCashOpen(true)}
         onOpenCardExpense={() => openCardExpense('single')}
         onOpenCloudSync={() => setCloudSyncOpen(true)}
@@ -340,6 +389,7 @@ export default function App() {
         onClose={() => setCloudSyncOpen(false)}
         config={cloudSync.config}
         userEmail={cloudSync.user?.email}
+        mfaEnabled={cloudSync.mfaEnabled}
         status={cloudSync.status}
         errorMessage={cloudSync.errorMessage}
         lastSyncedAt={cloudSync.lastSyncedAt}
@@ -348,7 +398,11 @@ export default function App() {
         onConfigure={cloudSync.configureSupabase}
         onDisconnectConfig={cloudSync.disconnectConfig}
         onSignIn={cloudSync.signIn}
-        onSignOut={cloudSync.signOut}
+        onSignOut={() => cloudSync.signOut()}
+        onStartMfaEnroll={cloudSync.startMfaEnroll}
+        onConfirmMfaEnroll={cloudSync.confirmMfaEnroll}
+        onDisableMfa={cloudSync.disableMfa}
+        onUpdatePassword={cloudSync.updatePassword}
         onResolveConflict={cloudSync.resolveConflict}
         onSyncNow={cloudSync.syncNow}
         onForcePull={cloudSync.forcePullFromCloud}
