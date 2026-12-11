@@ -1,4 +1,4 @@
-const CACHE_NAME = 'axopay-v2';
+const CACHE_NAME = 'axopay-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
